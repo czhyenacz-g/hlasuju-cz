@@ -29,7 +29,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { email, title, publicCode } = result;
   if (email) {
     runAfterResponse(async () => {
-      await sendPollCreatedEmail({ to: email, title, publicCode, moderatorToken: result.moderatorToken, mode: "live" });
+      await sendPollCreatedEmail({ to: email, title, publicCode, moderatorToken: result.moderatorToken, mode: "live", newPoll: true });
     });
   }
 

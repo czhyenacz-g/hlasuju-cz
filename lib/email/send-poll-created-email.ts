@@ -2,6 +2,8 @@ import "server-only";
 import { SITE_URL } from "../../app/config/site.ts";
 import { button, emailLayout, emailStyles, escapeHtml } from "./layout.ts";
 import { sendEmail, type SendEmailResult } from "./send-email.ts";
+import { SUPPORT_ACCOUNT, SUPPORT_AMOUNT_CZK, SUPPORT_QR_DISPLAY_SIZE, supportQrPng } from "./payment-qr.ts";
+import { claimSupportRequest, markSupportRequestSent, releaseSupportRequest } from "../polls/support-request.ts";
 import type { PollMode } from "../polls/types.ts";
 
 export const POLL_CREATED_SUBJECT = "Vaše hlasování je připravené – Hlasuju.cz";
@@ -22,7 +24,47 @@ const SELF_SERVICE_STEPS = [
 ];
 export const SELF_SERVICE_CREATED_SUBJECT = "Vaše anketa je připravená – Hlasuju.cz";
 
-export function buildPollCreatedEmail(params: { title: string | null; publicCode: string; moderatorToken: string; mode?: PollMode }) {
+/** Content-ID vloženého PNG s QR Platbou (`<img src="cid:…">`). */
+export const SUPPORT_QR_CID = "qr-platba-podpora";
+
+const SUPPORT_HEADING = "Jste s Hlasuju spokojeni?";
+const SUPPORT_TEXT = `Podpořte prosím náš projekt dobrovolným příspěvkem ${SUPPORT_AMOUNT_CZK} Kč. Pomůžete nám s provozem a dalším rozvojem.`;
+const SUPPORT_THANKS = "Hlasuju zůstává zdarma. Děkujeme za podporu!";
+
+function supportBlockHtml(): string {
+  const { MUTED, LINE } = emailStyles;
+  return `
+<div style="margin:28px 0 0;padding:24px 0 0;border-top:2px solid ${LINE};text-align:center">
+<p style="margin:0 0 8px;font-size:18px;font-weight:700">${escapeHtml(SUPPORT_HEADING)}</p>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.5">${escapeHtml(SUPPORT_TEXT)}</p>
+<img src="cid:${SUPPORT_QR_CID}" width="${SUPPORT_QR_DISPLAY_SIZE}" height="${SUPPORT_QR_DISPLAY_SIZE}" alt="QR Platba: ${escapeHtml(SUPPORT_ACCOUNT)}, ${SUPPORT_AMOUNT_CZK} Kč" style="display:block;margin:0 auto 6px;width:${SUPPORT_QR_DISPLAY_SIZE}px;height:${SUPPORT_QR_DISPLAY_SIZE}px;background:#ffffff;border:0">
+<p style="margin:0 0 14px;font-size:12px;color:${MUTED}">QR Platba</p>
+<p style="margin:0 0 4px;font-size:15px">Účet: <strong>${escapeHtml(SUPPORT_ACCOUNT)}</strong></p>
+<p style="margin:0 0 16px;font-size:15px">Částka: <strong>${SUPPORT_AMOUNT_CZK} Kč</strong></p>
+<p style="margin:0;font-size:14px;color:${MUTED}">${escapeHtml(SUPPORT_THANKS)}</p>
+</div>`;
+}
+
+const SUPPORT_BLOCK_TEXT = [
+  "----------------------------------------",
+  SUPPORT_HEADING,
+  SUPPORT_TEXT,
+  "",
+  `Účet: ${SUPPORT_ACCOUNT}`,
+  `Částka: ${SUPPORT_AMOUNT_CZK} Kč`,
+  "(V HTML verzi e-mailu je i QR kód pro platbu.)",
+  "",
+  SUPPORT_THANKS,
+];
+
+export function buildPollCreatedEmail(params: {
+  title: string | null;
+  publicCode: string;
+  moderatorToken: string;
+  mode?: PollMode;
+  /** Jednorázová žádost o příspěvek (vložený obrázek `cid:SUPPORT_QR_CID` musí jít jako příloha). */
+  supportRequest?: boolean;
+}) {
   const selfService = params.mode === "self_service";
   const steps = selfService ? SELF_SERVICE_STEPS : LIVE_STEPS;
   const publicUrl = `${SITE_URL}/${params.publicCode}`;
@@ -51,7 +93,7 @@ export function buildPollCreatedEmail(params: { title: string | null; publicCode
 <p style="margin:0 0 8px;font-size:15px"><strong>Jak na to</strong></p>
 <ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.6">
 ${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("\n")}
-</ol>`,
+</ol>${params.supportRequest ? supportBlockHtml() : ""}`,
   });
 
   const text = [
@@ -73,6 +115,7 @@ ${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("\n")}
     "Jak na to:",
     ...steps.map((step, index) => `${index + 1}. ${step}`),
     "",
+    ...(params.supportRequest ? [...SUPPORT_BLOCK_TEXT, ""] : []),
     "hlasuju.cz",
   ].join("\n");
 
@@ -82,6 +125,11 @@ ${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("\n")}
 /**
  * Fail-open: bez RESEND_API_KEY nebo při chybě Resendu se nic nerozbije —
  * vytvoření hlasování uspěje vždy (volá se přes after() až po odpovědi).
+ *
+ * `newPoll`: e-mail k právě vytvořené prezentaci (ne opětovné zaslání
+ * přístupu) — jen tehdy se zvažuje jednorázová žádost o příspěvek
+ * (lib/polls/support-request.ts). Chyba evidence ani QR kódu nesmí
+ * zabránit odeslání přístupu; pak jde e-mail bez žádosti.
  */
 export async function sendPollCreatedEmail(params: {
   to: string;
@@ -89,6 +137,36 @@ export async function sendPollCreatedEmail(params: {
   publicCode: string;
   moderatorToken: string;
   mode?: PollMode;
+  newPoll?: boolean;
 }): Promise<SendEmailResult> {
-  return sendEmail({ to: params.to, ...buildPollCreatedEmail(params) });
+  const plain = () => sendEmail({ to: params.to, ...buildPollCreatedEmail(params) });
+  if (!params.newPoll) return plain();
+
+  let qrPng: Buffer;
+  try {
+    if (!(await claimSupportRequest(params.to, params.publicCode))) return plain();
+  } catch (error) {
+    console.error("Žádost o příspěvek: evidence selhala:", error instanceof Error ? error.name : "unknown");
+    return plain();
+  }
+  try {
+    qrPng = await supportQrPng();
+  } catch (error) {
+    console.error("Žádost o příspěvek: QR kód selhal:", error instanceof Error ? error.name : "unknown");
+    await releaseSupportRequest(params.to).catch(() => {});
+    return plain();
+  }
+
+  const result = await sendEmail({
+    to: params.to,
+    ...buildPollCreatedEmail({ ...params, supportRequest: true }),
+    attachments: [{ filename: "qr-platba.png", content: qrPng, contentType: "image/png", inlineContentId: SUPPORT_QR_CID }],
+  });
+  try {
+    if (result.ok) await markSupportRequestSent(params.to);
+    else await releaseSupportRequest(params.to);
+  } catch (error) {
+    console.error("Žádost o příspěvek: zápis výsledku selhal:", error instanceof Error ? error.name : "unknown");
+  }
+  return result;
 }

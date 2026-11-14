@@ -43,6 +43,7 @@ export async function POST(request: NextRequest) {
         publicCode,
         moderatorToken,
         mode: validated.value.mode,
+        newPoll: true,
       });
     });
   }

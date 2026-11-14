@@ -130,7 +130,13 @@ Volitelné. Dva e-maily, oba jen na adresu, kterou moderátor zadal při
 vytvoření (`lib/email/`):
 
 - **Po vytvoření hlasování** (automaticky, přes `after()`): kód, odkaz
-  pro účastníky, moderátorský odkaz a krátký návod.
+  pro účastníky, moderátorský odkaz a krátký návod. U druhé a další
+  prezentace stejného pořadatele (porovnává se e-mail bez ohledu na
+  velikost písmen, počítají se i starší prezentace) se pod přístupové
+  údaje jednou přidá žádost o dobrovolný příspěvek s QR Platbou (PNG
+  vložené přes CID, generované lokálně knihovnou `qrcode`;
+  `lib/email/payment-qr.ts`). Evidence v tabulce `support_requests`
+  (`lib/polls/support-request.ts`); při chybě odeslání se neeviduje.
 - **Výsledky** (tlačítko „Poslat výsledky e-mailem" po ukončení,
   `POST /api/polls/moderator/<token>/results-email`): počty, procenta,
   počet účastníků a CSV v příloze. Příjemce nejde zadat; max. 3×

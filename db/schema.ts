@@ -222,3 +222,14 @@ export const pollImages = pgTable(
     index("poll_images_poll_id_idx").on(table.pollId),
   ]
 );
+
+// Jednorázová žádost o dobrovolný příspěvek v přístupovém e-mailu
+// (lib/polls/support-request.ts): nejvýš jedna na normalizovaný e-mail
+// pořadatele. claimed_at = rezervace před odesláním (brání souběžnému
+// duplicitnímu odeslání), sent_at = Resend e-mail přijal. Při chybě
+// odeslání se řádek smaže, takže se žádost zkusí u další prezentace.
+export const supportRequests = pgTable("support_requests", {
+  email: varchar("email", { length: 320 }).primaryKey(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+});

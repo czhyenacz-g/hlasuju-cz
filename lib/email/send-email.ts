@@ -3,7 +3,11 @@ import { Resend } from "resend";
 
 const DEFAULT_FROM = "Hlasuju.cz <onboarding@resend.dev>";
 
-export type EmailAttachment = { filename: string; content: string; contentType?: string };
+/**
+ * `content` jako text (UTF-8) nebo binárně. `inlineContentId` = obrázek
+ * vložený do HTML přes `<img src="cid:…">` (ne běžná příloha).
+ */
+export type EmailAttachment = { filename: string; content: string | Buffer; contentType?: string; inlineContentId?: string };
 
 export type SendEmailResult =
   | { ok: true; id: string | null }
@@ -40,8 +44,9 @@ export async function sendEmail(message: {
       text: message.text,
       attachments: message.attachments?.map((attachment) => ({
         filename: attachment.filename,
-        content: Buffer.from(attachment.content, "utf8"),
+        content: typeof attachment.content === "string" ? Buffer.from(attachment.content, "utf8") : attachment.content,
         contentType: attachment.contentType,
+        inlineContentId: attachment.inlineContentId,
       })),
     });
     if (error) {
