@@ -3,10 +3,12 @@ import { createPoll } from "../../../lib/polls/create-poll.ts";
 import { LIMITS } from "../../../lib/polls/limits.ts";
 import { validateCreatePollInput } from "../../../lib/polls/validate.ts";
 import { sendPollCreatedEmail } from "../../../lib/email/send-poll-created-email.ts";
-import { getClientIp, jsonError, readJsonBody, runAfterResponse, tooManyRequests } from "../../../lib/http.ts";
+import { getClientIp, jsonError, readJsonBody, rejectNonJson, runAfterResponse, tooManyRequests } from "../../../lib/http.ts";
 import { checkRateLimits, hashIdentifier, RATE_LIMITS, rule } from "../../../lib/rate-limit.ts";
 
 export async function POST(request: NextRequest) {
+  const notJson = rejectNonJson(request);
+  if (notJson) return notJson;
   const body = await readJsonBody(request, LIMITS.MAX_CREATE_BODY_BYTES);
   if (!body.ok) return body.response;
 

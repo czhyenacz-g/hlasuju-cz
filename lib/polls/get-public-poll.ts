@@ -3,6 +3,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { options, polls, questions } from "../../db/schema.ts";
 import { questionMediaColumns, toPublicLink, toQuestionImages, toQuestionLink } from "./question-media.ts";
+import { closeIfPastDeadline } from "./end-poll.ts";
 import type { PublicPollView } from "./types.ts";
 
 /**
@@ -26,12 +27,15 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
       activeQuestionId: polls.activeQuestionId,
       requireParticipantName: polls.requireParticipantName,
       mode: polls.mode,
+      closesAt: polls.closesAt,
     })
     .from(polls)
     .where(and(eq(polls.publicCode, publicCode), gt(polls.expiresAt, new Date())))
     .limit(1);
 
   if (!poll) return null;
+  // Anketa pro web po termínu ukončení: uzavřít a načíst znovu (už zavřená).
+  if (await closeIfPastDeadline(poll)) return getPublicPoll(publicCode);
 
   let activeQuestion: PublicPollView["activeQuestion"] = null;
   let closedQuestion: PublicPollView["closedQuestion"] = null;
@@ -85,6 +89,7 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
     pollStatus: poll.status as PublicPollView["pollStatus"],
     requireParticipantName: poll.requireParticipantName,
     mode: poll.mode as PublicPollView["mode"],
+    closesAt: poll.closesAt?.toISOString() ?? null,
     activeQuestion,
     closedQuestion,
     slide,

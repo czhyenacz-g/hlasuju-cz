@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { options, participants, polls, questions, votes } from "../../db/schema.ts";
+import { closeIfPastDeadline } from "./end-poll.ts";
 import { computeLeaderboard } from "./leaderboard.ts";
 import { LIMITS } from "./limits.ts";
 import { questionMediaColumns, timerColumns, toBackgroundImage, toQuestionImages, toQuestionLink, toTimer } from "./question-media.ts";
@@ -28,6 +29,7 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
       email: polls.email,
       requireParticipantName: polls.requireParticipantName,
       mode: polls.mode,
+      closesAt: polls.closesAt,
       resultsEmailSentAt: polls.resultsEmailSentAt,
       resultsEmailCount: polls.resultsEmailCount,
       backgroundImageUrl: polls.backgroundImageUrl,
@@ -39,6 +41,7 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
     .limit(1);
 
   if (!poll) return null;
+  if (await closeIfPastDeadline(poll)) return getModeratorPoll(moderatorToken);
 
   const questionRows = await db
     .select({
@@ -132,6 +135,7 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
     requireParticipantName: poll.requireParticipantName,
     mode: poll.mode as ModeratorPollView["mode"],
     pollStatus: poll.status as ModeratorPollView["pollStatus"],
+    closesAt: poll.closesAt?.toISOString() ?? null,
     activeQuestionId: poll.activeQuestionId,
     backgroundImage: toBackgroundImage(poll),
     questions: questionViews,

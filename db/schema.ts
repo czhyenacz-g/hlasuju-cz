@@ -47,6 +47,10 @@ export const polls = pgTable(
     // "self_service" = veřejná anketa pro web: jedna otázka, hlasuje se
     // hned od vytvoření bez moderátora. Nastavuje se jen při vytvoření.
     mode: varchar("mode", { length: 20 }).notNull().default("live"),
+    // Jen veřejná anketa: nepovinný konec hlasování (konec zvoleného dne
+    // v Europe/Prague). Po něm se anketa při nejbližším čtení uzavře
+    // stejně jako ručním „Ukončit“ (lib/polls/end-poll.ts closeIfDue).
+    closesAt: timestamp("closes_at", { withTimezone: true }),
     // Obrázek na pozadí promítání (celá prezentace, jen plátno — účastníci
     // ho nedostávají). Jen obrázek nahraný do tohoto hlasování (poll_images)
     // nebo převzatý z originálu při novém běhu (duplicate-poll.ts).

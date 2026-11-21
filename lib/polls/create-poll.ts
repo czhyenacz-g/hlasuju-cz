@@ -18,7 +18,11 @@ const MAX_CODE_ATTEMPTS = 5;
 export async function createPoll(input: CreatePollInput): Promise<CreatePollResult> {
   const db = getDb();
   const moderatorToken = generateModeratorToken();
-  const expiresAt = new Date(Date.now() + LIMITS.POLL_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const ttlMs = LIMITS.POLL_TTL_DAYS * 24 * 60 * 60 * 1000;
+  const closesAt = input.mode === "self_service" ? input.closesAt ?? null : null;
+  // Anketa s datem ukončení musí do té doby (a 30 dní po něm kvůli
+  // výsledkům) vydržet i bez hlasů, platnost se jinak prodlužuje hlasy.
+  const expiresAt = new Date(Math.max(Date.now(), closesAt?.getTime() ?? 0) + ttlMs);
 
   // ID otázek vrací kvůli editoru: obrázky jde nahrát až s moderátorským
   // tokenem, takže editor je po vytvoření nahraje a doplní uložením obsahu.
@@ -38,6 +42,7 @@ export async function createPoll(input: CreatePollInput): Promise<CreatePollResu
             email: input.email ?? null,
             requireParticipantName: input.requireParticipantName ?? false,
             mode: input.mode ?? "live",
+            closesAt,
             status: "active",
             expiresAt,
           })

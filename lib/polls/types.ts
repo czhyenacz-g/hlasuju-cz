@@ -41,6 +41,8 @@ export type CreatePollInput = {
   requireParticipantName?: boolean;
   /** Výchozí "live"; "self_service" jen s jedinou otázkou. */
   mode?: PollMode;
+  /** Jen anketa pro web: konec hlasování (null = do ručního ukončení). */
+  closesAt?: Date | null;
   questions: CreatePollQuestionInput[];
 };
 
@@ -89,6 +91,8 @@ export type PublicPollView = {
   title: string | null;
   pollStatus: PollStatus;
   mode: PollMode;
+  /** Jen anketa pro web: ISO okamžik konce hlasování (null = bez data). */
+  closesAt?: string | null;
   /** Jen příznak — jména účastníků veřejné API nikdy nevrací. */
   requireParticipantName: boolean;
   activeQuestion: {
@@ -161,6 +165,8 @@ export type ModeratorPollView = {
   requireParticipantName: boolean;
   mode: PollMode;
   pollStatus: PollStatus;
+  /** Jen anketa pro web: ISO okamžik konce hlasování (null = bez data). */
+  closesAt: string | null;
   activeQuestionId: number | null;
   /** Jen pro plátno; veřejný pohled ho neposílá. */
   backgroundImage: BackgroundImage | null;
@@ -226,6 +232,8 @@ export type FinalResultsView = {
   title: string | null;
   pollStatus: PollStatus;
   mode: PollMode;
+  /** Jen anketa pro web: ISO okamžik konce hlasování (null = bez data). */
+  closesAt?: string | null;
   questions: FinalResultsQuestion[];
 };
 

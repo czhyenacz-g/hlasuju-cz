@@ -4,6 +4,7 @@ import { getDb } from "../../db/index.ts";
 import { options, pollImages, polls, questions, votes } from "../../db/schema.ts";
 import { deleteUnusedPollImagesQuietly } from "../images/poll-images.ts";
 import { questionImageColumns, questionMediaColumns, toQuestionImages } from "./question-media.ts";
+import { LIMITS } from "./limits.ts";
 import type { QuestionImage, QuestionStatus, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
 
 export type UpdatePollContentResult =
@@ -217,6 +218,12 @@ export async function updatePollContent(moderatorToken: string, input: UpdatePol
     }
     if (poll.mode === "self_service" && input.questions[0].images.length > 1) {
       return invalid("Anketa pro web může mít jen jeden obrázek.");
+    }
+    // Anketa pro web má 2–5 odpovědí. Starší ankety (dřív až 10) smí
+    // zůstat u svého počtu, jen ho nezvyšovat.
+    if (poll.mode === "self_service") {
+      const allowed = Math.max(LIMITS.MAX_SELF_SERVICE_OPTIONS, existing.get(questionRows[0].id)?.options.length ?? 0);
+      if (input.questions[0].options.length > allowed) return invalid(`Anketa pro web může mít nejvýš ${allowed} odpovědí.`);
     }
 
     // 1) Nejdřív všechno ověřit, teprve pak zapisovat.

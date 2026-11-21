@@ -51,7 +51,7 @@ Hlasování automaticky "vyprší" 30 dní po vytvoření (respektuje se při
 ## Ankety pro web (veřejné ankety a widget)
 
 Druhý režim hlasování (`polls.mode = "self_service"`, výchozí a všechna
-historická hlasování jsou `"live"`). Vytváří se na `/pro-weby/vytvorit`.
+historická hlasování jsou `"live"`). Vytváří se na `/ankety/vytvorit` (`/pro-weby` trvale přesměrováno na `/ankety`).
 
 - **Jedna otázka, 2–10 odpovědí**, hlasuje se hned po vytvoření (otázka je
   od začátku `active`) přes stejný endpoint, identitu účastníka a ochranu
@@ -193,6 +193,25 @@ lokální mock server (`test/helpers/content-api-mock.ts`). Žádná externí
 DB ani služba
 není potřeba.
 
+## Ankety na web — správa provozovatelem
+
+Závadnou anketu (nebo hlasování) zablokuje či smaže provozovatel přes
+CLI s produkční `DATABASE_URL` v prostředí (žádný veřejný endpoint):
+
+```bash
+npm run admin:poll -- info   123456         # stav, otázka, počet hlasů
+npm run admin:poll -- block  123456         # okamžitě 404 všude, nevratné
+npm run admin:poll -- delete 123456 --yes   # trvalé smazání dat
+```
+
+`delete` odmítne hlasování s obrázky v Content API — nejdřív `block`,
+obrázky smaže denní úklid po 7 dnech, pak `delete`.
+
+Kód pro vložení (`lib/polls/embed.ts`) je iframe + krátký skript pro
+automatickou výšku (widget posílá `postMessage` jen s výškou, skript
+ověřuje `origin` i `source`). Volitelné datum ukončení (`polls.closes_at`)
+anketu po termínu uzavře při nejbližším čtení či hlasu.
+
 ## Deployment na Vercel
 
 1. Pushni repo na GitHub, naimportuj ho na [vercel.com](https://vercel.com).
@@ -206,7 +225,7 @@ není potřeba.
 
 ## Limity (MVP)
 
-- 30 otázek na hlasování, 2–10 odpovědí na otázku.
+- 30 otázek na hlasování, 2–10 odpovědí na otázku (anketa na web 2–5).
 - Otázka max 300 znaků, odpověď max 150 znaků.
 - Jedna otázka aktivní najednou, jedna volba na hlas.
 - Hlasování vyprší 30 dní po vytvoření.

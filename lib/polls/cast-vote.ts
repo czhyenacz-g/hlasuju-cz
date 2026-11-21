@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, gt } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { options, participants, polls, questions, votes } from "../../db/schema.ts";
+import { closeIfPastDeadline } from "./end-poll.ts";
 import { extendedExpiresAt } from "./expiry.ts";
 import { LIMITS } from "./limits.ts";
 
@@ -49,6 +50,7 @@ export async function castVote(
       requireParticipantName: polls.requireParticipantName,
       mode: polls.mode,
       expiresAt: polls.expiresAt,
+      closesAt: polls.closesAt,
     })
     .from(polls)
     .where(and(eq(polls.publicCode, publicCode), gt(polls.expiresAt, new Date())))
@@ -56,6 +58,7 @@ export async function castVote(
 
   if (!poll) return { ok: false, reason: "poll_not_found" };
   if (poll.status !== "active") return { ok: false, reason: "poll_closed" };
+  if (await closeIfPastDeadline(poll)) return { ok: false, reason: "poll_closed" };
   if (poll.activeQuestionId !== questionId) return { ok: false, reason: "question_not_active" };
 
   const [option] = await db

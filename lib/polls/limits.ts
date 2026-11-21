@@ -17,6 +17,8 @@ export const LIMITS = {
   LEADERBOARD_PAGE_SIZE: 10,
   MIN_OPTIONS: 2,
   MAX_OPTIONS: 10,
+  // Anketa pro web (režim self_service): jednoduchá, 2–5 odpovědí.
+  MAX_SELF_SERVICE_OPTIONS: 5,
   MAX_QUESTION_LENGTH: 300,
   MAX_OPTION_LENGTH: 150,
   MAX_EMAIL_LENGTH: 320,

@@ -7,6 +7,7 @@ import ResultsBarChart, { votesLabel } from "../../../components/ResultsBarChart
 import AlphegaAffiliateBanner from "../../../components/AlphegaAffiliateBanner.tsx";
 import ResultsEmailButton from "./ResultsEmailButton.tsx";
 import { overallSuccess, questionSuccess } from "../../../lib/polls/stats.ts";
+import { embedCode } from "../../../lib/polls/embed.ts";
 import type { ModeratorPollView, ModeratorQuestionView, QuestionResponsesPage } from "../../../lib/polls/types.ts";
 
 // Závěrečná obrazovka moderátora po ukončení hlasování: souhrn hned,
@@ -150,6 +151,8 @@ export default function ModeratorFinalSummary({
           />
         </div>
       </section>
+
+      {poll.mode === "self_service" && <ClosedEmbedCode publicCode={poll.publicCode} />}
 
       {poll.mode === "live" && (
       <section className="mt-6 rounded-3xl border border-gray-200 bg-white p-5">
@@ -313,5 +316,39 @@ function Stat({ label, value, highlight = false }: { label: string; value: strin
       <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</dt>
       <dd className={`mt-1 text-2xl font-bold ${highlight ? "text-emerald-800" : "text-gray-900"}`}>{value}</dd>
     </div>
+  );
+}
+
+// Ukončená anketa pro web: vložený widget dál ukazuje výsledky, kód jde
+// zkopírovat znovu (třeba pro článek s vyhodnocením).
+function ClosedEmbedCode({ publicCode }: { publicCode: string }) {
+  const [copied, setCopied] = useState(false);
+  const [code, setCode] = useState("");
+  useEffect(() => setCode(embedCode(window.location.origin, publicCode)), [publicCode]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Pole s kódem jde označit a zkopírovat ručně.
+    }
+  }
+  return (
+    <section className="mt-6 rounded-3xl border border-gray-200 bg-white p-5">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-600">Kód pro vložení na web</h2>
+      <p className="mt-2 text-sm text-gray-600">Vložená anketa po ukončení ukazuje výsledky, hlasovat už v ní nejde.</p>
+      <textarea
+        readOnly
+        value={code}
+        rows={4}
+        onFocus={(e) => e.currentTarget.select()}
+        aria-label="Kód pro vložení ankety na web"
+        className="mt-3 w-full rounded-xl border-2 border-gray-200 bg-cream p-3 font-mono text-xs text-gray-800"
+      />
+      <button type="button" onClick={copy} className="mt-2 min-h-[44px] rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">
+        {copied ? "Zkopírováno ✓" : "Kopírovat kód"}
+      </button>
+    </section>
   );
 }

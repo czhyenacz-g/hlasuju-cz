@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { LIMITS } from "../../lib/polls/limits.ts";
+import { addDays, MAX_CLOSING_DAYS, todayInPrague } from "../../lib/polls/closing-date.ts";
 import type { PollMode, SlideKind } from "../../lib/polls/types.ts";
 import { SLIDE_KIND_BADGE, SLIDE_KIND_ICON, SLIDE_KIND_LABEL } from "../../lib/polls/slide-labels.ts";
 import { normalizeLinkUrl } from "../../lib/polls/validate.ts";
@@ -270,6 +271,8 @@ export default function PollEditor(props: PollEditorProps) {
   const [email, setEmail] = useState("");
   const [requireParticipantName, setRequireParticipantName] = useState(false);
   const [honeypot, setHoneypot] = useState("");
+  // Anketa pro web: nepovinné datum ukončení (jen při vytvoření).
+  const [closesOn, setClosesOn] = useState("");
   const [version, setVersion] = useState(isEdit ? props.initial.version : 1);
   const [questions, setQuestions] = useState<QuestionDraft[]>(() =>
     isEdit ? props.initial.questions.map(draftFromQuestion) : [emptyQuestion()]
@@ -555,6 +558,7 @@ export default function PollEditor(props: PollEditorProps) {
         email: email.trim() || undefined,
         requireParticipantName: selfService ? false : requireParticipantName,
         mode: selfService ? "self_service" : undefined,
+        closesOn: selfService && closesOn ? closesOn : undefined,
         website: honeypot,
         questions: questions.map((q) => {
           const payload = toPayloadQuestion(q, new Map(), questions);
@@ -686,8 +690,25 @@ export default function PollEditor(props: PollEditorProps) {
               className="rounded-xl border-2 border-gray-200 bg-white px-4 py-3 text-gray-900 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10"
             />
             <span className="text-xs text-gray-500">
-              Doporučujeme vyplnit — odkaz na správu jinak nejde obnovit. Hlasování platí {LIMITS.POLL_TTL_DAYS} dní od vytvoření a po
-              každém spuštění otázky se platnost prodlouží na {LIMITS.POLL_TTL_DAYS} dní od toho okamžiku.
+              {selfService
+                ? `Doporučujeme vyplnit — pošleme vám odkaz na výsledky a kód pro vložení. Anketa platí ${LIMITS.POLL_TTL_DAYS} dní od posledního hlasu.`
+                : `Doporučujeme vyplnit — odkaz na správu jinak nejde obnovit. Hlasování platí ${LIMITS.POLL_TTL_DAYS} dní od vytvoření a po každém spuštění otázky se platnost prodlouží na ${LIMITS.POLL_TTL_DAYS} dní od toho okamžiku.`}
+            </span>
+          </label>
+        )}
+        {!isEdit && selfService && (
+          <label className="flex flex-col gap-1.5 sm:col-span-2">
+            <span className="text-sm font-medium text-gray-700">Ukončit hlasování (nepovinné)</span>
+            <input
+              type="date"
+              value={closesOn}
+              min={todayInPrague()}
+              max={addDays(todayInPrague(), MAX_CLOSING_DAYS)}
+              onChange={(e) => setClosesOn(e.target.value)}
+              className="rounded-xl border-2 border-gray-200 bg-white px-4 py-3 text-gray-900 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 sm:max-w-xs"
+            />
+            <span className="text-xs text-gray-500">
+              Hlasovat půjde do konce zvoleného dne (český čas), pak se anketa sama uzavře a ukáže výsledky. Bez data běží, dokud ji neukončíte.
             </span>
           </label>
         )}
@@ -748,6 +769,11 @@ export default function PollEditor(props: PollEditorProps) {
             requireNames={requireNames}
             onAddResults={canAdd("results") ? () => addResultsFor(q.key) : undefined}
             single={selfService}
+            maxOptions={
+              selfService
+                ? Math.max(LIMITS.MAX_SELF_SERVICE_OPTIONS, isEdit ? props.initial.questions[0]?.options.length ?? 0 : 0)
+                : LIMITS.MAX_OPTIONS
+            }
             imagesEnabled={props.imagesEnabled}
             disabled={saving}
             onToggle={() => toggleQuestion(q.key)}
@@ -870,6 +896,7 @@ function QuestionCard({
   onDuplicate,
   onRemove,
   single = false,
+  maxOptions = LIMITS.MAX_OPTIONS,
   onMoveUp,
   onMoveDown,
   all,
@@ -893,6 +920,8 @@ function QuestionCard({
   onRemove: () => void;
   /** Anketa pro web: jediná otázka — bez přesunu, duplikace a mazání. */
   single?: boolean;
+  /** Nejvýš odpovědí (anketa pro web 5, prezentace 10). */
+  maxOptions?: number;
   onMoveUp: () => void;
   onMoveDown: () => void;
 }) {
@@ -1020,8 +1049,8 @@ function QuestionCard({
                 ))}
                 <button
                   type="button"
-                  onClick={() => onUpdateOptions((options) => (options.length < LIMITS.MAX_OPTIONS ? [...options, emptyOption()] : options))}
-                  disabled={question.options.length >= LIMITS.MAX_OPTIONS}
+                  onClick={() => onUpdateOptions((options) => (options.length < maxOptions ? [...options, emptyOption()] : options))}
+                  disabled={question.options.length >= maxOptions}
                   className="self-start pl-9 text-sm font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   + Přidat odpověď

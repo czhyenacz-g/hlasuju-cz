@@ -111,7 +111,7 @@ export default function SlidoAlternativePage() {
             "Hlasují lidé, kterým je příjemnější čeština, a vy chcete české i ovládání.",
             <>
               Potřebujete samostatnou anketu na web nebo do skupiny na sociální síti –{" "}
-              <Link href="/pro-weby" className="font-semibold text-brand-dark underline-offset-4 hover:underline">
+              <Link href="/ankety" className="font-semibold text-brand-dark underline-offset-4 hover:underline">
                 ankety pro web
               </Link>{" "}
               to umí.

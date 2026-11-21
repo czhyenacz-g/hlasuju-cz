@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { castVote } from "../../../../../../lib/polls/cast-vote.ts";
 import { getPollMode } from "../../../../../../lib/polls/find-poll.ts";
 import { LIMITS } from "../../../../../../lib/polls/limits.ts";
-import { getClientIp, jsonError, readJsonBody, tooManyRequests } from "../../../../../../lib/http.ts";
+import { getClientIp, jsonError, readJsonBody, rejectNonJson, tooManyRequests } from "../../../../../../lib/http.ts";
 import { checkRateLimits, hashIdentifier, RATE_LIMITS, rule } from "../../../../../../lib/rate-limit.ts";
 
 const REASON_STATUS: Record<string, number> = {
@@ -25,6 +25,8 @@ const REASON_MESSAGE: Record<string, string> = {
 
 export async function POST(request: Request, { params }: { params: Promise<{ publicCode: string }> }) {
   const { publicCode } = await params;
+  const notJson = rejectNonJson(request);
+  if (notJson) return notJson;
 
   const body = await readJsonBody(request, LIMITS.MAX_SMALL_BODY_BYTES);
   if (!body.ok) return body.response;

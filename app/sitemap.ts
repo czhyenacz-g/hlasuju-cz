@@ -10,7 +10,7 @@ import { REFERENCE_LAST_MODIFIED } from "../components/reference/ReferenceShell.
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: SITE_URL, changeFrequency: "monthly", priority: 1 },
-    { url: `${SITE_URL}/pro-weby`, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/ankety`, changeFrequency: "monthly", priority: 0.8 },
     // Srovnávací stránky: lastModified = datum poslední úpravy obsahu
     // (ComparisonPage.tsx), ne datum požadavku.
     ...["/srovnani", "/alternativa-mentimeter", "/alternativa-slido", "/alternativa-kahoot"].map((path) => ({

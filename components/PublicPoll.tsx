@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { QuestionImages } from "./QuestionImage.tsx";
 import QuestionLink from "./QuestionLink.tsx";
 import ResultsBarChart, { votesLabel } from "./ResultsBarChart.tsx";
 import { getPersistentParticipantId } from "../lib/participant-id.ts";
+import { formatClosingDay } from "../lib/polls/closing-date.ts";
+import { EMBED_HEIGHT_MESSAGE } from "../lib/polls/embed.ts";
 import type { FinalResultsView, PublicPollView } from "../lib/polls/types.ts";
 
 type State =
@@ -25,6 +27,26 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
   const [participantId, setParticipantId] = useState<string | null>(null);
   const [voting, setVoting] = useState(false);
   const [voteError, setVoteError] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Widget ve vloženém iframe hlásí stránce svou výšku (jen číslo, žádná
+  // data ankety) — přiložený skript v kódu pro vložení podle ní upraví
+  // iframe, aby nebyl oříznutý ani zbytečně vysoký (lib/polls/embed.ts).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!embed || !root || window.parent === window || typeof ResizeObserver === "undefined") return;
+    let last = 0;
+    const report = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+      if (height === last) return;
+      last = height;
+      window.parent.postMessage({ type: EMBED_HEIGHT_MESSAGE, code: publicCode, height }, "*");
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(root);
+    report();
+    return () => observer.disconnect();
+  }, [embed, publicCode]);
 
   const load = useCallback(
     async (id: string) => {
@@ -86,7 +108,7 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
   const standaloneUrl = `/${publicCode}`;
 
   return (
-    <div className={embed ? "flex min-h-full flex-col p-4" : "w-full"}>
+    <div ref={rootRef} className={embed ? "flex flex-col p-4" : "w-full"}>
       <div className="flex-1">
         {state.kind === "loading" && <p className="py-8 text-center text-gray-500">Načítám anketu…</p>}
 
@@ -118,9 +140,10 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
       </div>
 
       {embed && (
-        <p className="mt-4 text-right text-xs text-gray-400">
-          <a href="https://hlasuju.cz/pro-weby" target="_blank" rel="noopener" className="hover:text-brand">
-            Pohání Hlasuju.cz
+        <p className="mt-3 text-right text-xs text-gray-400">
+          {/* Relativně = doména widgetu (hlasuju.cz), otevře se v nové záložce. */}
+          <a href="/ankety" target="_blank" rel="noopener" className="hover:text-brand hover:underline">
+            Vytvořeno na Hlasuju.cz
           </a>
         </p>
       )}
@@ -165,7 +188,10 @@ function QuestionStep({
         ))}
       </div>
       {question.link && <QuestionLink link={question.link} className="mt-4" />}
-      <p className="mt-4 text-xs text-gray-500">Hlasovat můžete jednou, anonymně. Výsledky uvidíte hned po odeslání.</p>
+      <p className="mt-4 text-xs text-gray-500">
+        Veřejná internetová anketa, ne reprezentativní průzkum. Hlasovat můžete jednou, anonymně; výsledky uvidíte hned po odeslání.
+        {poll.closesAt && ` Hlasování končí ${formatClosingDay(poll.closesAt)}.`}
+      </p>
     </div>
   );
 }
@@ -201,7 +227,10 @@ function ResultsStep({ results, embed, onRefresh }: { results: FinalResultsView;
           </button>
         )}
       </div>
-      <p className="mt-3 text-xs text-gray-500">Orientační výsledky ankety, nejde o reprezentativní průzkum.</p>
+      <p className="mt-3 text-xs text-gray-500">
+        Orientační výsledky veřejné internetové ankety, nejde o reprezentativní průzkum.
+        {!closed && results.closesAt && ` Hlasování končí ${formatClosingDay(results.closesAt)}.`}
+      </p>
     </div>
   );
 }

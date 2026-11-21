@@ -3,6 +3,7 @@ import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { options, polls, questions, votes } from "../../db/schema.ts";
 import { questionMediaColumns, toPublicLink, toQuestionImages, toQuestionLink } from "./question-media.ts";
+import { closeIfPastDeadline } from "./end-poll.ts";
 import type { FinalResultsQuestion, FinalResultsView } from "./types.ts";
 
 export type FinalResultsResult =
@@ -23,12 +24,13 @@ export async function getFinalResults(publicCode: string, participantId: string 
   const db = getDb();
 
   const [poll] = await db
-    .select({ id: polls.id, title: polls.title, status: polls.status, mode: polls.mode })
+    .select({ id: polls.id, title: polls.title, status: polls.status, mode: polls.mode, closesAt: polls.closesAt })
     .from(polls)
     .where(and(eq(polls.publicCode, publicCode), gt(polls.expiresAt, new Date())))
     .limit(1);
 
   if (!poll) return { ok: false, reason: "poll_not_found" };
+  if (await closeIfPastDeadline(poll)) return getFinalResults(publicCode, participantId);
   // Veřejná anketa: průběžné výsledky vidí jen ten, kdo už hlasoval
   // (pravidlo: nejdřív hlas, pak výsledky). Správná odpověď se během
   // hlasování neprozradí nikomu — až po ukončení ankety (viz níž).
@@ -111,6 +113,7 @@ export async function getFinalResults(publicCode: string, participantId: string 
       title: poll.title,
       pollStatus: poll.status as FinalResultsView["pollStatus"],
       mode: poll.mode as FinalResultsView["mode"],
+      closesAt: poll.closesAt?.toISOString() ?? null,
       questions: questionViews,
     },
   };

@@ -1,4 +1,5 @@
 import { LIMITS } from "./limits.ts";
+import { parseClosingDate } from "./closing-date.ts";
 import type { CreatePollInput, QuestionImage, QuestionLink, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
 
 export type ValidationResult = { ok: true; value: CreatePollInput } | { ok: false; error: string };
@@ -411,6 +412,16 @@ export function validateCreatePollInput(input: unknown): ValidationResult {
   if (mode === "self_service") {
     if (questions.value.length !== 1 || questions.value[0].kind !== "question") return { ok: false, error: "Anketa pro web má právě jednu otázku." };
     if (body.requireParticipantName === true) return { ok: false, error: "Anketa pro web je vždy anonymní." };
+    if (questions.value[0].options.length > LIMITS.MAX_SELF_SERVICE_OPTIONS) {
+      return { ok: false, error: `Anketa pro web může mít nejvýš ${LIMITS.MAX_SELF_SERVICE_OPTIONS} odpovědí.` };
+    }
+  }
+  let closesAt: Date | null = null;
+  if (body.closesOn !== undefined && body.closesOn !== null && body.closesOn !== "") {
+    if (mode !== "self_service") return { ok: false, error: "Datum ukončení jde nastavit jen u ankety pro web." };
+    const parsed = parseClosingDate(body.closesOn);
+    if (!parsed.ok) return parsed;
+    closesAt = parsed.value;
   }
 
   return {
@@ -419,6 +430,7 @@ export function validateCreatePollInput(input: unknown): ValidationResult {
       title: title.value,
       email,
       mode,
+      closesAt,
       requireParticipantName: body.requireParticipantName === true,
       questions: questions.value.map((q) => ({
         kind: q.kind,

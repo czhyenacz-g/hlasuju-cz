@@ -67,3 +67,17 @@ export function runAfterResponse(task: () => Promise<void>): void {
     void task();
   }
 }
+
+/**
+ * Ochrana proti CSRF / hlasování podstrčenému z cizí stránky: prohlížeč
+ * smí bez CORS preflightu poslat cross-site POST jen s „jednoduchým“
+ * Content-Type (formulář, text/plain). `application/json` vyžaduje
+ * preflight, který tahle API nepovolují — cizí web tak nemůže hlasovat
+ * ani zakládat ankety prohlížeči svých návštěvníků. Vlastní klienti
+ * (stránka hlasování, widget v iframe = hlasuju.cz) JSON posílají vždy.
+ */
+export function rejectNonJson(request: Request): NextResponse | null {
+  const type = request.headers.get("content-type") ?? "";
+  if (/^application\/json\s*(;|$)/i.test(type.trim())) return null;
+  return jsonError("Požadavek musí být ve formátu JSON.", 415);
+}

@@ -73,7 +73,7 @@ export function ComparisonShell({ crumb, children }: { crumb?: string; children:
             Reference
           </Link>{" "}
           ·{" "}
-          <Link href="/pro-weby" className={linkClass}>
+          <Link href="/ankety" className={linkClass}>
             Ankety pro web
           </Link>
         </p>

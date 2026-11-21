@@ -36,7 +36,7 @@ export default async function ParticipantPage({ params }: Params) {
           <ShareButtons url={`${SITE_URL}/${publicCode}`} text={preview.question} compact />
         </div>
         <p className="mt-8 text-center text-sm text-gray-500">
-          <Link href="/pro-weby" className="font-semibold text-brand hover:underline">
+          <Link href="/ankety" className="font-semibold text-brand hover:underline">
             Vytvořte si vlastní anketu zdarma →
           </Link>
         </p>

@@ -55,10 +55,10 @@ export default function Home() {
 
         <p className="mt-6 text-center">
           <Link
-            href="/pro-weby"
+            href="/ankety"
             className="inline-flex min-h-[44px] items-center rounded-full px-4 text-sm font-semibold text-brand-dark underline-offset-4 hover:bg-white/70 hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20"
           >
-            Hlasování a ankety pro váš web →
+            Ankety na web – vytvořte a vložte na své stránky →
           </Link>
         </p>
 

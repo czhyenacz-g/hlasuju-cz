@@ -1,16 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QuestionImages } from "../../../components/QuestionImage.tsx";
 import ResultsBarChart, { votesLabel } from "../../../components/ResultsBarChart.tsx";
 import ShareButtons from "../../../components/ShareButtons.tsx";
+import { formatClosingDay } from "../../../lib/polls/closing-date.ts";
+import { EMBED_DEFAULT_HEIGHT, embedCode, embedIframe, readHeightMessage } from "../../../lib/polls/embed.ts";
+import { browserStorage, rememberMyPoll } from "../../../lib/polls/my-polls.ts";
 import type { ModeratorPollView } from "../../../lib/polls/types.ts";
-
-/** Kód pro vložení widgetu — jen veřejný kód, nikdy moderátorský token. */
-export function embedCode(origin: string, publicCode: string): string {
-  return `<iframe src="${origin}/embed/${publicCode}" width="100%" height="450" style="border:0;max-width:640px" title="Anketa – Hlasuju.cz" loading="lazy"></iframe>`;
-}
 
 // Správa veřejné ankety (režim self_service), dokud běží: výsledky,
 // sdílení, kód pro web, úprava před prvním hlasem a ukončení. Po ukončení
@@ -28,20 +26,45 @@ export default function SelfServiceConsole({
   error: string | null;
   onEnd: () => void;
 }) {
-  const [showEmbed, setShowEmbed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"code" | "iframe" | "link" | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [previewHeight, setPreviewHeight] = useState(EMBED_DEFAULT_HEIGHT);
+  const previewRef = useRef<HTMLIFrameElement>(null);
   const question = poll.questions[0];
   const origin = typeof window !== "undefined" ? window.location.origin : "https://hlasuju.cz";
   const publicUrl = `${origin}/${poll.publicCode}`;
   const code = embedCode(origin, poll.publicCode);
+  const iframeOnly = embedIframe(origin, poll.publicCode);
 
-  async function copyCode() {
+  // Přehled „Vaše ankety“ na /ankety (jen tento prohlížeč).
+  useEffect(() => {
+    rememberMyPoll(browserStorage(), {
+      publicCode: poll.publicCode,
+      moderatorToken,
+      question: question?.text ?? poll.title ?? "Anketa",
+      createdAt: new Date().toISOString(),
+    });
+  }, [poll.publicCode, poll.title, moderatorToken, question?.text]);
+
+  // Náhled je skutečný widget v iframe — stejná automatická výška jako na cizím webu.
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin || event.source !== previewRef.current?.contentWindow) return;
+      const height = readHeightMessage(event.data, poll.publicCode);
+      if (height) setPreviewHeight(height);
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [poll.publicCode]);
+
+  async function copy(text: string, what: "code" | "iframe" | "link") {
     try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(null), 2000);
     } catch {
-      setShowEmbed(true);
+      setCopyFailed(true);
     }
   }
 
@@ -51,49 +74,79 @@ export default function SelfServiceConsole({
 
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-4 py-10">
-      <p className="text-sm font-semibold uppercase tracking-wide text-brand">Anketa pro web · přijímá hlasy</p>
+      <p className="text-sm font-semibold uppercase tracking-wide text-brand">Anketa na web · přijímá hlasy</p>
       <h1 className="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">{poll.title || question?.text || "Anketa"}</h1>
 
-      <section className="mt-6 rounded-3xl border border-gray-200 bg-white p-5 shadow-soft sm:p-6">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Sdílet odkaz</h2>
-        <p className="mt-2 break-all rounded-xl bg-cream px-4 py-3 font-mono text-sm text-gray-800">{publicUrl}</p>
-        <div className="mt-3">
-          <ShareButtons url={publicUrl} text={question?.text ?? "Anketa"} />
+      {poll.closesAt && (
+        <p className="mt-2 text-sm text-gray-600">Hlasování se automaticky ukončí po {formatClosingDay(poll.closesAt)}.</p>
+      )}
+
+      <section className="mt-6 rounded-3xl border border-gray-200 bg-white p-5 shadow-soft sm:p-6" aria-labelledby="vlozit-na-web">
+        <h2 id="vlozit-na-web" className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+          Vložit na web
+        </h2>
+        <p className="mt-2 text-sm text-gray-600">
+          Zkopírujte kód a vložte ho do HTML stránky (ve WordPressu blok „Vlastní HTML“). Krátký skript za iframe přizpůsobí výšku ankety
+          obsahu.
+        </p>
+        <textarea
+          readOnly
+          value={code}
+          rows={5}
+          onFocus={(e) => e.currentTarget.select()}
+          aria-label="Kód pro vložení ankety na web"
+          className="mt-3 w-full rounded-xl border-2 border-gray-200 bg-cream p-3 font-mono text-xs text-gray-800"
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => copy(code, "code")}
+            className="min-h-[48px] rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark"
+          >
+            {copied === "code" ? "Zkopírováno ✓" : "Kopírovat kód"}
+          </button>
+          <button
+            type="button"
+            onClick={() => copy(iframeOnly, "iframe")}
+            className="min-h-[48px] rounded-xl border-2 border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
+          >
+            {copied === "iframe" ? "Zkopírováno ✓" : "Jen iframe (bez skriptu)"}
+          </button>
         </div>
-        <p className="mt-3 text-xs text-gray-500">Při sdílení na Facebooku se zobrazí náhled s otázkou (bez výsledků a správné odpovědi).</p>
+        {copyFailed && <p className="mt-2 text-sm text-gray-600">Kopírování se nepovedlo — označte kód v poli výše a zkopírujte ho ručně.</p>}
+        <p className="mt-2 text-xs text-gray-500">
+          „Jen iframe“ použijte, pokud váš web skripty nepovolí. Anketa pak má pevnou výšku {EMBED_DEFAULT_HEIGHT} px a delší obsah se v ní
+          posune; výšku můžete v kódu upravit.
+        </p>
+
+        <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-gray-500">Náhled</h3>
+        <div className="mt-2 rounded-2xl border border-dashed border-gray-300 bg-cream/60 p-2 sm:p-3">
+          <iframe
+            ref={previewRef}
+            src={`/embed/${poll.publicCode}`}
+            title="Náhled ankety"
+            style={{ height: previewHeight }}
+            className="block w-full max-w-[640px] rounded-xl border-0 bg-white"
+          />
+        </div>
+        <p className="mt-1 text-xs text-gray-500">Takhle anketu uvidí návštěvníci vašeho webu. Hlas odeslaný v náhledu se započítá.</p>
 
         <div className="mt-6 border-t border-gray-100 pt-5">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Vložit na web</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Veřejný odkaz</h2>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <p className="min-w-0 flex-1 break-all rounded-xl bg-cream px-4 py-3 font-mono text-sm text-gray-800">{publicUrl}</p>
             <button
               type="button"
-              onClick={() => setShowEmbed((value) => !value)}
-              aria-expanded={showEmbed}
-              className="min-h-[44px] rounded-xl border-2 border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
+              onClick={() => copy(publicUrl, "link")}
+              className="min-h-[48px] shrink-0 rounded-xl border-2 border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
             >
-              {showEmbed ? "Skrýt kód" : "Vložit na web"}
+              {copied === "link" ? "Zkopírováno ✓" : "Kopírovat odkaz"}
             </button>
-            {showEmbed && (
-              <button type="button" onClick={copyCode} className="min-h-[44px] rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">
-                {copied ? "Zkopírováno ✓" : "Kopírovat kód"}
-              </button>
-            )}
           </div>
-          {showEmbed && (
-            <>
-              <textarea
-                readOnly
-                value={code}
-                rows={3}
-                onFocus={(e) => e.currentTarget.select()}
-                aria-label="Kód pro vložení ankety na web"
-                className="mt-3 w-full rounded-xl border-2 border-gray-200 bg-cream p-3 font-mono text-xs text-gray-800"
-              />
-              <p className="mt-1 text-xs text-gray-500">
-                Vložte do HTML stránky (v WordPressu blok „Vlastní HTML“). Výšku můžete upravit; delší obsah se ve widgetu posune.
-              </p>
-            </>
-          )}
+          <div className="mt-3">
+            <ShareButtons url={publicUrl} text={question?.text ?? "Anketa"} />
+          </div>
+          <p className="mt-3 text-xs text-gray-500">Při sdílení na Facebooku se zobrazí náhled s otázkou (bez výsledků a správné odpovědi).</p>
         </div>
       </section>
 
@@ -137,8 +190,13 @@ export default function SelfServiceConsole({
         Ukončit anketu a zobrazit souhrn
       </button>
       <p className="mt-2 text-center text-xs text-gray-500">
-        Anketa přijímá hlasy, dokud ji neukončíte. Platí 30 dní od posledního hlasu. Ochrana proti opakovanému hlasování je jednoduchá
-        (zařízení/prohlížeč a limit na připojení) — výsledky berte jako orientační.
+        Anketa přijímá hlasy, dokud ji neukončíte{poll.closesAt ? " (nebo do data ukončení)" : ""}. Platí 30 dní od posledního hlasu. Ochrana
+        proti opakovanému hlasování je jednoduchá (prohlížeč a limit na připojení) — výsledky berte jako orientační. Tento odkaz na správu
+        nikomu neposílejte; najdete ho i v přehledu{" "}
+        <Link href="/ankety" className="font-semibold text-brand hover:underline">
+          Vaše ankety
+        </Link>{" "}
+        v tomto prohlížeči.
       </p>
     </main>
   );
