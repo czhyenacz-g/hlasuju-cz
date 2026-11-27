@@ -1,5 +1,7 @@
 import Link from "next/link";
 import AlphegaAffiliateBanner from "../components/AlphegaAffiliateBanner.tsx";
+import RonsoftBanner from "../components/RonsoftBanner.tsx";
+import { isRonsoftCampaignActive } from "../lib/ads/ronsoft-campaign.ts";
 import VotingBackdrop from "../components/VotingBackdrop.tsx";
 import Logo from "../components/Logo.tsx";
 import HomeJoinForm from "./HomeJoinForm.tsx";
@@ -90,7 +92,8 @@ export default function Home() {
               <span className="inline-flex min-h-[44px] shrink-0 items-center text-sm font-semibold text-brand">nechcivolit.cz →</span>
             </div>
           </a>
-          <AlphegaAffiliateBanner variant="standard" />
+          {/* Jen veřejná titulka: po dobu kampaně Ronsoft místo Alphegy (hlasování/prezentace/výsledky beze změny). */}
+          {isRonsoftCampaignActive() ? <RonsoftBanner tone="light" /> : <AlphegaAffiliateBanner variant="standard" />}
         </div>
       </div>
 
