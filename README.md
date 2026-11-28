@@ -5,6 +5,11 @@ porad. Moderátor založí hlasování bez registrace, sdílí krátký kód neb
 QR kód, spouští otázky a promítá výsledky. Účastníci se připojí přes
 `hlasuju.cz/KOD`, žádný účet, žádné heslo.
 
+> **Strategická vize:** dlouhodobý směr projektu („standardní interaktivní nástroj
+> českých škol a školitelů“) je v [`VISION.md`](VISION.md). Před větší změnou si ho
+> přečti a zhodnoť pět kritérií rozvoje. Centrální přehled je
+> `/srv/projects/THINKING_BIG_2031.md`.
+
 Žádné WebSockets — účastnická i moderátorská stránka si stav prostě
 pravidelně stahují (polling každé ~2,5 s; veřejný stav má 1s CDN cache,
 takže stovky účastníků jedné přednášky = ~1 dotaz za sekundu do DB).
