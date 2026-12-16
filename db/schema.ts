@@ -1,4 +1,5 @@
-import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import type { PinPoint, QuestionSettings } from "../lib/polls/types.ts";
 
 // Nejjednodušší schéma, které pokrývá zadání: poll -> otázky -> možnosti,
 // hlasy zvlášť (1:N na otázku, ne sloupec navíc na option) — viz zadání.
@@ -103,6 +104,13 @@ export const questions = pgTable(
     // otázkou, nemají odpovědi ani hlasy a zůstávají ve stavu "prepared",
     // takže je souhrny, e-mail a CSV (filtrují status != prepared) vynechají.
     kind: varchar("kind", { length: 20 }).notNull().default("question"),
+    // Způsob odpovídání (jen kind = "question"): "single" (výchozí, všechna
+    // historická data), "multiple", "open", "ranking", "rating", "scale",
+    // "pin_on_image" — viz lib/polls/question-types/ a docs/typy-hlasovani.md.
+    questionType: varchar("question_type", { length: 20 }).notNull().default("single"),
+    // Nastavení podle typu (min/max výběrů, délka textu, rozsah škály, počet
+    // bodů). NULL = typ nastavení nemá nebo platí výchozí (settings.ts).
+    settings: jsonb("settings").$type<QuestionSettings>(),
     body: varchar("body", { length: 2000 }),
     // Záměrně bez .references() (smazání otázky nesmí smazat slajd; editor
     // chybějící vazbu označí). Jen otázka téhož hlasování.
@@ -168,9 +176,18 @@ export const votes = pgTable(
     questionId: integer("question_id")
       .notNull()
       .references(() => questions.id, { onDelete: "cascade" }),
-    optionId: integer("option_id")
-      .notNull()
-      .references(() => options.id, { onDelete: "cascade" }),
+    // Jen typ "single"; u ostatních typů NULL a vyplněný je právě jeden ze
+    // sloupců answer_*. Pořád jeden řádek na účastníka a otázku, takže
+    // ochrana proti opakovanému hlasování (unique níž) platí pro všechny typy.
+    optionId: integer("option_id").references(() => options.id, { onDelete: "cascade" }),
+    // "multiple": vybrané odpovědi; "ranking": všechny odpovědi v pořadí preferencí.
+    answerOptionIds: integer("answer_option_ids").array(),
+    // "open": celý text tak, jak ho účastník napsal.
+    answerText: text("answer_text"),
+    // "rating" (1–5) a "scale".
+    answerValue: integer("answer_value"),
+    // "pin_on_image": body normalizované k obrázku (x, y v rozsahu 0–1).
+    answerPoints: jsonb("answer_points").$type<PinPoint[]>(),
     // Náhodné ID z localStorage účastníka — NENÍ to osobní údaj, jen
     // technický identifikátor prohlížeče pro tohle jedno hlasování.
     participantId: varchar("participant_id", { length: 64 }).notNull(),

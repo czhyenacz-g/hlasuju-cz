@@ -53,6 +53,12 @@ Hlasování automaticky "vyprší" 30 dní po vytvoření (respektuje se při
   klávesnicí/prezentérem — mezerník = další krok, ←/→ (PageUp/PageDown)
   = otázky, R = výsledky, Q = QR kód, F = celá obrazovka, Esc = zpět.
 
+## Typy hlasování
+
+Jedna možnost, více možností, otevřená otázka, seřazení preferencí,
+hvězdičky, škála a bod v obrázku. Datový model, pravidla, výpočty
+a exporty popisuje [docs/typy-hlasovani.md](docs/typy-hlasovani.md).
+
 ## Ankety pro web (veřejné ankety a widget)
 
 Druhý režim hlasování (`polls.mode = "self_service"`, výchozí a všechna

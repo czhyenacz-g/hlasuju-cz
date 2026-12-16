@@ -6,7 +6,7 @@ import { extendedExpiresAt } from "./expiry.ts";
 
 export type ActivateQuestionResult =
   | { ok: true }
-  | { ok: false; reason: "poll_not_found" | "poll_closed" | "question_not_found" | "not_live" };
+  | { ok: false; reason: "poll_not_found" | "poll_closed" | "question_not_found" | "not_live" | "image_missing" };
 
 /**
  * Aktivuje otázku pro účastníky — nejdřív ukončí případnou dřív
@@ -38,7 +38,7 @@ export async function activateQuestion(moderatorToken: string, questionId: numbe
     if (poll.mode !== "live") return { ok: false, reason: "not_live" };
 
     const [question] = await tx
-      .select({ id: questions.id })
+      .select({ id: questions.id, questionType: questions.questionType, imageUrl: questions.imageUrl })
       .from(questions)
       // Slajdy, které nejsou otázkou (obsah, výsledky, žebříček), se nespouštějí —
       // promítají se navigací (navigate-slide.ts) a zůstávají „prepared“.
@@ -46,6 +46,8 @@ export async function activateQuestion(moderatorToken: string, questionId: numbe
       .limit(1);
 
     if (!question) return { ok: false, reason: "question_not_found" };
+    // „Bod v obrázku“ bez obrázku (nahrání při vytváření se nepovedlo).
+    if (question.questionType === "pin_on_image" && !question.imageUrl) return { ok: false, reason: "image_missing" };
 
     await tx
       .update(questions)

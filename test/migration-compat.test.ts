@@ -18,7 +18,7 @@ async function runSqlFile(client: PGlite, file: string) {
   }
 }
 
-describe("migrace 0001–0007 jsou zpětně kompatibilní", () => {
+describe("migrace od 0001 dál jsou zpětně kompatibilní", () => {
   test("hlasování založené před migrací (bez obrázků/odkazů) dál funguje", async () => {
     const client = new PGlite();
     const files = readdirSync(MIGRATIONS_FOLDER).filter((file) => file.endsWith(".sql")).sort();
@@ -68,6 +68,11 @@ describe("migrace 0001–0007 jsou zpětně kompatibilní", () => {
       assert.equal(moderator?.questions[0].resultsQuestionId, null);
       assert.equal(moderator?.questions[0].leaderboard, null);
       assert.equal(view?.slide, null);
+      // 0016: historické otázky jsou „jedna možnost“ a jejich hlasy se dál počítají.
+      assert.equal(view?.activeQuestion?.questionType, "single");
+      assert.equal(moderator?.questions[0].questionType, "single");
+      assert.equal(moderator?.questions[0].settings, null);
+      assert.deepEqual(moderator?.questions[0].options.map((option) => option.votes), [1, 0]);
 
       // Zápisy ve tvaru staré verze aplikace (bez nových sloupců) dál projdou.
       await client.exec(`
@@ -75,6 +80,7 @@ describe("migrace 0001–0007 jsou zpětně kompatibilní", () => {
           VALUES (2, 'Starý kód', '525252', 'legacy-token-legacy-token-legacy-token-def', 'active', now() + interval '10 days');
         INSERT INTO questions (id, poll_id, text, position, status) VALUES (20, 2, 'Q', 0, 'prepared');
         INSERT INTO options (id, question_id, text, position) VALUES (200, 20, 'A', 0), (201, 20, 'B', 1);
+        INSERT INTO votes (question_id, option_id, participant_id) VALUES (20, 201, 'stary');
       `);
       const legacy = await getEditorContent("legacy-token-legacy-token-legacy-token-def");
       assert.equal(legacy?.questions[0].correctOptionId, null);

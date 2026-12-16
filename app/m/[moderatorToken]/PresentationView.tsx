@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import QrCode from "../../../components/QrCode.tsx";
 import { QuestionImages } from "../../../components/QuestionImage.tsx";
 import QuestionLink from "../../../components/QuestionLink.tsx";
-import ResultsBarChart from "../../../components/ResultsBarChart.tsx";
+import { ScaleLabels, Star } from "../../../components/question-types/AnswerForm.tsx";
+import QuestionResults from "../../../components/question-types/QuestionResults.tsx";
 import SlideBody from "../../../components/SlideBody.tsx";
+import { hasOptions } from "../../../lib/polls/question-types/catalog.ts";
+import { describeSettings } from "../../../lib/polls/question-types/describe.ts";
+import { resolveSettings } from "../../../lib/polls/question-types/settings.ts";
 import { LIMITS } from "../../../lib/polls/limits.ts";
 import { formatElapsed } from "../../../lib/polls/format-elapsed.ts";
 import { useElapsedSeconds } from "../../../lib/polls/use-elapsed.ts";
@@ -49,6 +53,7 @@ function answersLabel(count: number) {
  */
 export default function PresentationView({
   poll,
+  moderatorToken,
   slide,
   slideIndex,
   publicUrl,
@@ -59,6 +64,7 @@ export default function PresentationView({
   onClose,
 }: {
   poll: ModeratorPollView;
+  moderatorToken: string;
   slide: ModeratorQuestionView;
   slideIndex: number;
   publicUrl: string;
@@ -173,9 +179,9 @@ export default function PresentationView({
           </div>
         )}
         <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-5 lg:px-12 lg:py-6">
-          {slide.kind === "question" && <QuestionSlide slide={slide} showResults={showResults} />}
+          {slide.kind === "question" && <QuestionSlide key={slide.id} slide={slide} moderatorToken={moderatorToken} showResults={showResults} />}
           {slide.kind === "content" && <ContentSlide slide={slide} />}
-          {slide.kind === "results" && <ResultsSlide slide={slide} poll={poll} />}
+          {slide.kind === "results" && <ResultsSlide key={slide.id} slide={slide} poll={poll} moderatorToken={moderatorToken} />}
           {slide.kind === "leaderboard" && <LeaderboardSlide slide={slide} page={page} />}
         </main>
       </div>
@@ -296,27 +302,73 @@ const GRID_COLUMNS_CLASS: Record<number, string> = {
   5: "lg:grid-cols-5",
 };
 
-function QuestionSlide({ slide, showResults }: { slide: ModeratorQuestionView; showResults: boolean }) {
+/** Výsledky na plátno podle typu otázky (stejné i pro slajd výsledků). */
+function SlideResults({ question, moderatorToken }: { question: ModeratorQuestionView; moderatorToken: string }) {
+  return (
+    <QuestionResults
+      question={question}
+      answersBase={`/api/polls/moderator/${moderatorToken}/answers?`}
+      imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`}
+      // Vyhodnocení až po uzavření otázky — během odpovídání (i po
+      // znovuotevření) se správná odpověď na plátně neukáže.
+      correctOptionId={question.status === "ended" ? question.correctOptionId : null}
+      pinFitHeight="max(16rem, 100vh - 24rem)"
+      large
+    />
+  );
+}
+
+/** Co účastníci dělají v telefonu — typy bez vypsaných odpovědí. */
+function AnswerPrompt({ slide }: { slide: ModeratorQuestionView }) {
+  const settings = resolveSettings(slide.questionType, slide.settings, slide.options.length);
+  return (
+    <div className="mx-auto w-full max-w-5xl rounded-3xl border-2 border-gray-200 bg-white/80 p-6 text-center lg:p-10">
+      {slide.questionType === "rating" && (
+        <div className="mb-5 flex justify-center gap-3">
+          {[1, 2, 3, 4, 5].map((star) => (
+            <Star key={star} filled className="h-14 w-14 lg:h-20 lg:w-20" />
+          ))}
+        </div>
+      )}
+      {slide.questionType === "scale" && (
+        <div className="mb-5">
+          <div className="flex justify-center gap-2 lg:gap-3">
+            {Array.from({ length: settings.scaleMax - settings.scaleMin + 1 }, (_, index) => (
+              <span key={index} className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl bg-brand-light text-xl font-bold text-brand-dark lg:h-16 lg:text-3xl">
+                {settings.scaleMin + index}
+              </span>
+            ))}
+          </div>
+          <ScaleLabels min={settings.scaleMin} max={settings.scaleMax} minLabel={settings.minLabel} maxLabel={settings.maxLabel} className="mt-3 text-xl lg:text-2xl" />
+        </div>
+      )}
+      <p className="text-2xl font-medium text-gray-700 lg:text-3xl">
+        {slide.questionType === "pin_on_image" && slide.images.length === 0
+          ? "U otázky chybí obrázek, proto se neotevřela. Doplňte ho v úpravách hlasování."
+          : describeSettings(slide.questionType, slide.settings, slide.options.length)}
+      </p>
+    </div>
+  );
+}
+
+function QuestionSlide({ slide, moderatorToken, showResults }: { slide: ModeratorQuestionView; moderatorToken: string; showResults: boolean }) {
   const linkVisible = slide.link && (slide.status === "ended" || slide.link.showDuringVoting);
   // Víc obrázků (např. snímky k porovnání): obrázky přes celou šířku,
   // odpovědi pod nimi v řádku — ve sloupci vedle by byly obrázky malé.
   const stacked = slide.images.length > 1;
-  const hasImages = slide.images.length > 0;
+  const isPin = slide.questionType === "pin_on_image";
+  // Výsledek „bodu v obrázku“ kreslí obrázek sám, podruhé ho neukazovat.
+  const hasImages = slide.images.length > 0 && !(isPin && showResults);
   const columns = STACKED_OPTION_COLUMNS[slide.options.length] ?? 5;
   // Dva řádky odpovědí = menší obrázky, aby se vše vešlo i na 1280×720.
   const twoRows = Math.ceil(slide.options.length / columns) > 1;
   const answers = showResults ? (
     <>
-      <ResultsBarChart
-        options={slide.options}
-        totalVotes={slide.totalVotes}
-        // Vyhodnocení až po uzavření otázky — během odpovídání (i po
-        // znovuotevření) se správná odpověď na plátně neukáže.
-        correctOptionId={slide.status === "ended" ? slide.correctOptionId : null}
-        large
-      />
+      <SlideResults question={slide} moderatorToken={moderatorToken} />
       <FastestList fastest={slide.fastest} />
     </>
+  ) : !hasOptions(slide.questionType) ? (
+    <AnswerPrompt slide={slide} />
   ) : (
     <ol className={stacked ? `grid gap-3 sm:grid-cols-2 ${GRID_COLUMNS_CLASS[columns]}` : "flex flex-col gap-3 lg:gap-4"}>
       {slide.options.map((option, index) => (
@@ -325,7 +377,8 @@ function QuestionSlide({ slide, showResults }: { slide: ModeratorQuestionView; s
           className={`flex items-center gap-4 rounded-2xl border-2 border-gray-200 bg-white/80 px-5 lg:px-6 ${stacked && twoRows ? "py-2 lg:py-2.5" : "py-3 lg:py-4"}`}
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-xl font-bold text-white lg:h-12 lg:w-12 lg:text-2xl">
-            {LETTERS[index]}
+            {/* U řazení bez písmen — pořadí na plátně není pořadí odpovědi. */}
+            {slide.questionType === "ranking" ? "•" : LETTERS[index]}
           </span>
           <span
             className={`min-w-0 break-words text-2xl font-medium ${
@@ -382,6 +435,9 @@ function QuestionSlide({ slide, showResults }: { slide: ModeratorQuestionView; s
         )}
 
         <div className="flex min-w-0 flex-col gap-6">
+          {slide.questionType !== "single" && hasOptions(slide.questionType) && !showResults && (
+            <p className="text-xl text-gray-600 lg:text-2xl">{describeSettings(slide.questionType, slide.settings, slide.options.length)}</p>
+          )}
           {answers}
           {linkVisible && slide.link && <QuestionLink link={slide.link} large />}
         </div>
@@ -433,7 +489,7 @@ function ContentSlide({ slide }: { slide: ModeratorQuestionView }) {
   );
 }
 
-function ResultsSlide({ slide, poll }: { slide: ModeratorQuestionView; poll: ModeratorPollView }) {
+function ResultsSlide({ slide, poll, moderatorToken }: { slide: ModeratorQuestionView; poll: ModeratorPollView; moderatorToken: string }) {
   const question = poll.questions.find((q) => q.id === slide.resultsQuestionId && q.kind === "question");
   const heading = slide.text.trim() || question?.text || "Výsledky";
 
@@ -447,12 +503,7 @@ function ResultsSlide({ slide, poll }: { slide: ModeratorQuestionView; poll: Mod
   } else {
     content = (
       <div className="flex flex-col gap-4">
-        <ResultsBarChart
-          options={question.options}
-          totalVotes={question.totalVotes}
-          correctOptionId={question.status === "ended" ? question.correctOptionId : null}
-          large
-        />
+        <SlideResults question={question} moderatorToken={moderatorToken} />
         <FastestList fastest={question.fastest} />
       </div>
     );

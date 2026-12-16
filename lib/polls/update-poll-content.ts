@@ -5,7 +5,9 @@ import { options, pollImages, polls, questions, votes } from "../../db/schema.ts
 import { deleteUnusedPollImagesQuietly } from "../images/poll-images.ts";
 import { questionImageColumns, questionMediaColumns, toQuestionImages } from "./question-media.ts";
 import { LIMITS } from "./limits.ts";
-import type { QuestionImage, QuestionStatus, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
+import { questionTypeColumns } from "./question-types/load-results.ts";
+import { sameSettings } from "./question-types/settings.ts";
+import type { QuestionImage, QuestionSettings, QuestionStatus, QuestionType, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
 
 export type UpdatePollContentResult =
   | { ok: true; version: number }
@@ -16,6 +18,8 @@ export type UpdatePollContentResult =
 type ExistingQuestion = {
   id: number;
   kind: SlideKind;
+  questionType: QuestionType;
+  settings: QuestionSettings | null;
   text: string;
   body: string | null;
   points: number;
@@ -47,6 +51,9 @@ function sameLockedContent(existing: ExistingQuestion, input: UpdatePollQuestion
   const link = input.link;
   return (
     existing.text === input.text &&
+    // Jiný typ nebo nastavení by znehodnotily už odevzdané odpovědi.
+    existing.questionType === (input.questionType ?? "single") &&
+    sameSettings(existing.questionType, existing.options.length, existing.settings, input.settings) &&
     existing.options.length === input.options.length &&
     existing.options.every((option, index) => option.id === input.options[index].id && option.text === input.options[index].text) &&
     existing.images.length === input.images.length &&
@@ -69,6 +76,8 @@ function questionColumns(input: UpdatePollQuestionInput, position: number) {
     body: input.body ?? null,
     points: input.points ?? 1,
     speedBonus: input.speedBonus ?? false,
+    questionType: input.questionType ?? "single",
+    settings: input.settings ?? null,
     showTimer: input.showTimer ?? (input.kind ?? "question") === "question",
     textCenter: input.textCenter ?? false,
     position,
@@ -120,6 +129,14 @@ export async function updatePollContent(moderatorToken: string, input: UpdatePol
     if (poll.status !== "active") return { ok: false, reason: "poll_closed" };
     if (poll.version !== input.version) return { ok: false, reason: "version_conflict", currentVersion: poll.version };
 
+    if (poll.mode === "self_service") {
+      // Otázka přijímá hlasy i během editace. Zámek řádku otázky (hlas drží
+      // FOR SHARE, cast-vote.ts) zaručí, že hlas buď započítáme níž
+      // (→ otázka zamčená), nebo se ověří až proti uloženému obsahu.
+      // Zámek musí být před čtením otázek a odpovědí.
+      await tx.select({ id: questions.id }).from(questions).where(eq(questions.pollId, poll.id)).for("update");
+    }
+
     const questionRows = await tx
       .select({
         id: questions.id,
@@ -131,6 +148,7 @@ export async function updatePollContent(moderatorToken: string, input: UpdatePol
         points: questions.points,
         speedBonus: questions.speedBonus,
         showTimer: questions.showTimer,
+        ...questionTypeColumns,
         ...questionMediaColumns,
       })
       .from(questions)
@@ -142,18 +160,6 @@ export async function updatePollContent(moderatorToken: string, input: UpdatePol
       .innerJoin(questions, eq(options.questionId, questions.id))
       .where(eq(questions.pollId, poll.id))
       .orderBy(options.position);
-
-    if (poll.mode === "self_service") {
-      // Otázka přijímá hlasy i během editace. Zámek odpovědí (FOR UPDATE
-      // koliduje s FK zámkem vkládaného hlasu) zaručí, že hlas buď
-      // započítáme níž (→ otázka zamčená), nebo dorazí až po uložení.
-      await tx
-        .select({ id: options.id })
-        .from(options)
-        .innerJoin(questions, eq(options.questionId, questions.id))
-        .where(eq(questions.pollId, poll.id))
-        .for("update", { of: options });
-    }
 
     const voteRows = await tx
       .select({ questionId: votes.questionId, count: sql<number>`count(*)`.mapWith(Number) })
@@ -167,6 +173,8 @@ export async function updatePollContent(moderatorToken: string, input: UpdatePol
       existing.set(row.id, {
         id: row.id,
         kind: row.kind as SlideKind,
+        questionType: row.questionType as QuestionType,
+        settings: row.settings,
         text: row.text,
         body: row.body,
         points: row.points,

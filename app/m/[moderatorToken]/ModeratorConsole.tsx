@@ -7,6 +7,7 @@ import { usePolling } from "../../../lib/use-polling.ts";
 import QrCode from "../../../components/QrCode.tsx";
 import { QuestionImages } from "../../../components/QuestionImage.tsx";
 import QuestionLink from "../../../components/QuestionLink.tsx";
+import QuestionResults from "../../../components/question-types/QuestionResults.tsx";
 import SlideBody from "../../../components/SlideBody.tsx";
 import AlphegaAffiliateBanner from "../../../components/AlphegaAffiliateBanner.tsx";
 import PresentationView from "./PresentationView.tsx";
@@ -14,6 +15,8 @@ import ModeratorFinalSummary from "./ModeratorFinalSummary.tsx";
 import SelfServiceConsole from "./SelfServiceConsole.tsx";
 import { PrimaryQuestionAction, QuestionStatusBadge, type ModeratorAction } from "./QuestionControls.tsx";
 import { SLIDE_KIND_BADGE, SLIDE_KIND_ICON, SLIDE_KIND_LABEL, slideTitle } from "../../../lib/polls/slide-labels.ts";
+import { hasOptions, QUESTION_TYPE_LABEL } from "../../../lib/polls/question-types/catalog.ts";
+import { describeSettings } from "../../../lib/polls/question-types/describe.ts";
 import type { ModeratorPollView } from "../../../lib/polls/types.ts";
 
 const LETTERS = "ABCDEFGHIJ";
@@ -319,6 +322,7 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
     return (
       <PresentationView
         poll={poll}
+        moderatorToken={moderatorToken}
         slide={presented}
         slideIndex={presentedIndex}
         publicUrl={publicUrl}
@@ -407,6 +411,9 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
               Slajd {cursorIndex + 1} z {poll.questions.length}
             </p>
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${SLIDE_KIND_BADGE[question.kind]}`}>{SLIDE_KIND_LABEL[question.kind]}</span>
+            {question.kind === "question" && question.questionType !== "single" && (
+              <span className="rounded-full bg-brand-light px-2 py-0.5 text-xs font-semibold text-brand-dark">{QUESTION_TYPE_LABEL[question.questionType]}</span>
+            )}
             {question.kind === "question" ? (
               <QuestionStatusBadge question={question} isCurrent={question.id === poll.activeQuestionId} />
             ) : (
@@ -415,7 +422,7 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
           </div>
           <h2 className="mt-2 text-xl font-bold text-gray-900">{slideTitle(question, poll.questions)}</h2>
 
-          {question.images.length > 0 && (
+          {question.images.length > 0 && !(question.questionType === "pin_on_image" && question.totalVotes > 0) && (
             <div className="mt-4">
               <QuestionImages images={question.images} maxHeightClass="max-h-64" />
             </div>
@@ -430,7 +437,10 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
             </p>
           )}
 
-          {question.kind === "question" && (
+          {question.kind === "question" && question.questionType !== "single" && (
+            <p className="mt-3 text-sm text-gray-600">{describeSettings(question.questionType, question.settings, question.options.length)}</p>
+          )}
+          {question.kind === "question" && hasOptions(question.questionType) && (
             <ul className="mt-4 flex flex-col gap-1.5 text-gray-800">
               {question.options.map((option, index) => (
                 <li key={option.id} className="flex items-baseline gap-3">
@@ -440,10 +450,21 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
                     {/* Jen pro moderátora — účastníci a plátno ji uvidí až po ukončení otázky. */}
                     {option.id === question.correctOptionId && <span className="ml-2 text-sm font-semibold text-emerald-700">✓ správná</span>}
                   </span>
-                  {question.status !== "prepared" && <span className="text-sm text-gray-500">{option.votes}</span>}
+                  {question.status !== "prepared" && question.questionType !== "ranking" && <span className="text-sm text-gray-500">{option.votes}</span>}
                 </li>
               ))}
             </ul>
+          )}
+
+          {question.kind === "question" && question.status !== "prepared" && question.questionType !== "single" && question.questionType !== "multiple" && (
+            <div className="mt-4">
+              <QuestionResults
+                key={question.id}
+                question={question}
+                answersBase={`/api/polls/moderator/${moderatorToken}/answers?`}
+                imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`}
+              />
+            </div>
           )}
 
           {question.link && (

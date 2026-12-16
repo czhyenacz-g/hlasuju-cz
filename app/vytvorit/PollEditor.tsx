@@ -5,11 +5,16 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "rea
 import { useRouter } from "next/navigation";
 import { LIMITS } from "../../lib/polls/limits.ts";
 import { addDays, MAX_CLOSING_DAYS, todayInPrague } from "../../lib/polls/closing-date.ts";
-import type { PollMode, SlideKind } from "../../lib/polls/types.ts";
+import { hasOptions, QUESTION_TYPE_LABEL } from "../../lib/polls/question-types/catalog.ts";
+import { describeSettings } from "../../lib/polls/question-types/describe.ts";
+import { validateSettings } from "../../lib/polls/question-types/settings.ts";
+import type { PollMode, QuestionSettings, QuestionType, SlideKind } from "../../lib/polls/types.ts";
 import { SLIDE_KIND_BADGE, SLIDE_KIND_ICON, SLIDE_KIND_LABEL } from "../../lib/polls/slide-labels.ts";
 import { normalizeLinkUrl } from "../../lib/polls/validate.ts";
 import { IMAGE_ACCEPT_ATTRIBUTE, prepareImage } from "../../lib/images/prepare-image.ts";
 import type { EditorContent, EditorQuestion, QuestionImage } from "../../lib/polls/types.ts";
+
+import { QuestionTypePicker, QuestionTypeSettings } from "./QuestionTypeFields.tsx";
 
 type OptionDraft = { key: string; id?: number; text: string };
 type ImageDraft =
@@ -29,6 +34,10 @@ type QuestionDraft = {
   id?: number;
   // Typ slajdu prezentace (otázka / obsah / výsledky otázky / žebříček).
   kind: SlideKind;
+  // Způsob odpovídání a jeho nastavení. Při přepnutí typu zůstávají
+  // rozepsané možnosti i nastavení v návrhu; neodešlou se (toPayloadQuestion).
+  questionType: QuestionType;
+  settings: QuestionSettings;
   // Obsahový slajd: text pod nadpisem (`text` = nadpis).
   body: string;
   // Výsledkový slajd: klíč otázky (draftu), jejíž výsledky ukazuje.
@@ -81,6 +90,8 @@ function emptyQuestion(expanded = true, kind: SlideKind = "question"): QuestionD
   return {
     key: makeKey(),
     kind,
+    questionType: "single",
+    settings: {},
     body: "",
     resultsKey: null,
     points: 1,
@@ -114,6 +125,8 @@ function draftFromQuestion(question: EditorQuestion): QuestionDraft {
     key: `q${question.id}`,
     id: question.id,
     kind: question.kind,
+    questionType: question.questionType,
+    settings: question.settings ?? {},
     body: question.body ?? "",
     resultsKey: question.resultsQuestionId ? `q${question.resultsQuestionId}` : null,
     points: question.points,
@@ -162,6 +175,11 @@ function resultsLinkProblem(slide: QuestionDraft, all: QuestionDraft[]): string 
   return null;
 }
 
+/** „Bod v obrázku“ má právě jeden obrázek, ostatní otázky až `max`. */
+function imageLimit(question: QuestionDraft, max: number): number {
+  return question.kind === "question" && question.questionType === "pin_on_image" ? 1 : max;
+}
+
 async function uploadImage(
   moderatorToken: string,
   blob: Blob,
@@ -194,11 +212,13 @@ function resultsIndex(question: QuestionDraft, all: QuestionDraft[]): number | n
 /** Návrh otázky → vstup pro PUT /content (zamčené otázky beze změny). */
 function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url: string; width: number; height: number }>, all: QuestionDraft[]) {
   if (question.locked && question.original) {
-    const { id, kind, text, options, images, link, correctOptionId, points, speedBonus } = question.original;
+    const { id, kind, questionType, settings, text, options, images, link, correctOptionId, points, speedBonus } = question.original;
     const correctIndex = options.findIndex((option) => option.id === correctOptionId);
     return {
       id,
       kind,
+      questionType,
+      settings,
       text,
       options,
       images,
@@ -225,6 +245,8 @@ function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url:
     return {
       ...(question.id ? { id: question.id } : {}),
       kind: question.kind,
+      questionType: "single" as QuestionType,
+      settings: null,
       text: question.text.trim(),
       options: [] as { id?: number; text: string }[],
       images: question.kind === "content" ? images : [],
@@ -239,12 +261,17 @@ function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url:
     };
   }
 
-  const correctIndex = question.options.findIndex((option) => option.key === question.correctKey);
+  const options = hasOptions(question.questionType) ? question.options : [];
+  // Správnou odpověď má jen otázka s jednou možností.
+  const correctIndex = question.questionType === "single" ? options.findIndex((option) => option.key === question.correctKey) : -1;
+  const settings = validateSettings(question.questionType, question.settings, options.length);
   return {
     ...(question.id ? { id: question.id } : {}),
     kind: question.kind,
+    questionType: question.questionType,
+    settings: settings.ok ? settings.value : question.settings,
     text: question.text.trim(),
-    options: question.options.map((option) => ({ ...(option.id ? { id: option.id } : {}), text: option.text.trim() })),
+    options: options.map((option) => ({ ...(option.id ? { id: option.id } : {}), text: option.text.trim() })),
     images,
     link: question.linkUrl.trim()
       ? { url: question.linkUrl.trim(), label: question.linkLabel.trim() || null, showDuringVoting: question.linkShowDuringVoting }
@@ -361,6 +388,8 @@ export default function PollEditor(props: PollEditorProps) {
         ...emptyQuestion(false, source.kind),
         text: source.text,
         body: source.body,
+        questionType: source.questionType,
+        settings: { ...source.settings },
         // Kopie výsledků ukazuje tutéž otázku (nikdy ne tiše jinou).
         resultsKey: source.resultsKey,
         points: source.points,
@@ -414,12 +443,12 @@ export default function PollEditor(props: PollEditorProps) {
     return prepared;
   }
 
-  function imageActions(questionKey: string): ImageActions {
+  function imageActions(questionKey: string, limit: number): ImageActions {
     return {
       add: async (files) => {
-        const prepared = await prepareFiles(files.slice(0, maxImages));
+        const prepared = await prepareFiles(files.slice(0, limit));
         updateImages(questionKey, (images) => {
-          const free = Math.max(0, maxImages - images.length);
+          const free = Math.max(0, limit - images.length);
           revokePending(prepared.slice(free).map((draft) => ({ key: "", draft, alt: "" })));
           return [...images, ...prepared.slice(0, free).map((draft) => ({ key: makeKey(), draft, alt: "" }))];
         });
@@ -494,7 +523,13 @@ export default function PollEditor(props: PollEditorProps) {
       }
       if (q.kind === "leaderboard") continue;
       if (!q.text.trim()) return `Otázka ${index + 1}: doplňte text otázky.`;
-      if (q.options.some((o) => !o.text.trim())) return `Otázka ${index + 1}: doplňte text u všech odpovědí.`;
+      const withOptions = hasOptions(q.questionType);
+      if (withOptions && q.options.some((o) => !o.text.trim())) return `Otázka ${index + 1}: doplňte text u všech odpovědí.`;
+      const settings = validateSettings(q.questionType, q.settings, withOptions ? q.options.length : 0);
+      if (!settings.ok) return `Otázka ${index + 1}: ${settings.error}`;
+      if (q.questionType === "pin_on_image" && q.images.length !== 1) {
+        return `Otázka ${index + 1}: ${q.images.length === 0 ? "nahrajte obrázek, do kterého se bude klikat." : "ponechte jen jeden obrázek."}`;
+      }
       if (q.linkUrl.trim() && !normalizeLinkUrl(q.linkUrl)) {
         return `Otázka ${index + 1}: odkaz musí být platná adresa (http:// nebo https://).`;
       }
@@ -564,6 +599,8 @@ export default function PollEditor(props: PollEditorProps) {
           const payload = toPayloadQuestion(q, new Map(), questions);
           return {
             kind: payload.kind,
+            questionType: payload.questionType,
+            settings: payload.settings,
             text: payload.text,
             options: payload.options,
             link: payload.link,
@@ -779,8 +816,8 @@ export default function PollEditor(props: PollEditorProps) {
             onToggle={() => toggleQuestion(q.key)}
             onChange={(patch) => updateQuestion(q.key, patch)}
             onUpdateOptions={(updater) => updateOptions(q.key, updater)}
-            images={imageActions(q.key)}
-            maxImages={maxImages}
+            images={imageActions(q.key, imageLimit(q, maxImages))}
+            maxImages={imageLimit(q, maxImages)}
             onDuplicate={() => duplicateQuestion(q.key)}
             onRemove={() => removeQuestion(q.key)}
             onMoveUp={() => moveQuestion(q.key, -1)}
@@ -997,6 +1034,20 @@ function QuestionCard({
             <LeaderboardFields question={question} all={all} requireNames={requireNames} onChange={onChange} />
           ) : (
             <>
+              <QuestionTypePicker
+                name={question.key}
+                value={question.questionType}
+                initiallyOpen={!question.id}
+                imagesEnabled={imagesEnabled}
+                disabled={disabled}
+                onChange={(questionType) =>
+                  onChange({
+                    questionType,
+                    // Dosud typ bez možností → dva prázdné řádky, ať je co vyplnit.
+                    ...(hasOptions(questionType) && question.options.length === 0 ? { options: [emptyOption(), emptyOption()] } : {}),
+                  })
+                }
+              />
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium text-gray-700">Text otázky</span>
                 <textarea
@@ -1009,10 +1060,26 @@ function QuestionCard({
                 />
               </label>
 
-              <ImageField images={question.images} max={maxImages} imagesEnabled={imagesEnabled} disabled={disabled} actions={images} />
+              <ImageField
+                images={question.images}
+                max={maxImages}
+                imagesEnabled={imagesEnabled}
+                disabled={disabled}
+                actions={images}
+                label={question.questionType === "pin_on_image" ? "Obrázek, do kterého se bude klikat" : undefined}
+              />
 
+              <QuestionTypeSettings
+                type={question.questionType}
+                settings={question.settings}
+                optionCount={question.options.length}
+                disabled={disabled}
+                onChange={(settings) => onChange({ settings })}
+              />
+
+              {hasOptions(question.questionType) && (
               <div className="flex flex-col gap-2">
-                <span className="text-sm font-medium text-gray-700">Odpovědi</span>
+                <span className="text-sm font-medium text-gray-700">{question.questionType === "ranking" ? "Možnosti k seřazení" : "Odpovědi"}</span>
                 {question.options.map((option, optionIndex) => (
                   <div key={option.key} className="flex items-center gap-2">
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-light text-sm font-bold text-brand-dark">{LETTERS[optionIndex]}</span>
@@ -1022,6 +1089,7 @@ function QuestionCard({
                         onUpdateOptions((options) => options.map((o) => (o.key === option.key ? { ...o, text } : o)))
                       }
                     />
+                    {question.questionType === "single" && (
                     <label
                       className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-gray-600 hover:bg-pastel-green has-[:checked]:bg-pastel-green has-[:checked]:font-semibold has-[:checked]:text-emerald-800"
                       title="Označit jako správnou odpověď"
@@ -1036,6 +1104,7 @@ function QuestionCard({
                       <span className="hidden sm:inline">Správná</span>
                       <span className="sr-only sm:hidden">Odpověď {LETTERS[optionIndex]} je správná</span>
                     </label>
+                    )}
                     <button
                       type="button"
                       onClick={() => onUpdateOptions((options) => (options.length > LIMITS.MIN_OPTIONS ? options.filter((o) => o.key !== option.key) : options))}
@@ -1055,6 +1124,10 @@ function QuestionCard({
                 >
                   + Přidat odpověď
                 </button>
+                {question.questionType === "ranking" && (
+                  <p className="pl-9 text-xs text-gray-500">Každý účastník uvidí možnosti na začátku v jiném, náhodném pořadí.</p>
+                )}
+                {question.questionType === "single" && (
                 <p className="pl-9 text-xs text-gray-500">
                   Správná odpověď je nepovinná. Účastníci ji uvidí až po ukončení otázky.
                   {question.options.some((o) => o.key === question.correctKey) && (
@@ -1066,10 +1139,12 @@ function QuestionCard({
                     </>
                   )}
                 </p>
-                {!single && question.options.some((o) => o.key === question.correctKey) && (
+                )}
+                {!single && question.questionType === "single" && question.options.some((o) => o.key === question.correctKey) && (
                   <ScoringFields question={question} onChange={onChange} />
                 )}
               </div>
+              )}
 
               <LinkField question={question} onChange={onChange} />
             </>
@@ -1141,6 +1216,11 @@ function LockedQuestionBody({ question }: { question: QuestionDraft }) {
         platné, nelze ji měnit ani odstranit — jen přesunout v pořadí.
       </p>
       <p className="font-semibold text-gray-900">{question.text}</p>
+      {question.questionType !== "single" && (
+        <p className="text-sm">
+          <span className="font-semibold">{QUESTION_TYPE_LABEL[question.questionType]}.</span> {describeSettings(question.questionType, question.settings, question.options.length)}
+        </p>
+      )}
       {question.images.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {question.images.map((item) => (
@@ -1169,7 +1249,9 @@ function ImageField({
   imagesEnabled,
   disabled,
   actions,
+  label,
 }: {
+  label?: string;
   images: ImageItem[];
   max: number;
   imagesEnabled: boolean;
@@ -1192,7 +1274,7 @@ function ImageField({
   return (
     <div className="flex flex-col gap-3">
       <span className="text-sm font-medium text-gray-700">
-        {max > 1 ? `Obrázky (nepovinné, až ${max} vedle sebe)` : "Obrázek (nepovinné)"}
+        {label ?? (max > 1 ? `Obrázky (nepovinné, až ${max} vedle sebe)` : "Obrázek (nepovinné)")}
       </span>
       <input
         ref={inputRef}
@@ -1395,7 +1477,7 @@ function contentLayout(question: QuestionDraft): string {
 
 function scoredBefore(question: QuestionDraft, all: QuestionDraft[]): number {
   const index = all.indexOf(question);
-  return all.slice(0, index).filter((q) => q.kind === "question" && q.options.some((o) => o.key === q.correctKey)).length;
+  return all.slice(0, index).filter((q) => q.kind === "question" && q.questionType === "single" && q.options.some((o) => o.key === q.correctKey)).length;
 }
 
 /** Název a stručný náhled slajdu do hlavičky karty. */
@@ -1422,11 +1504,12 @@ function slideSummary(question: QuestionDraft, all: QuestionDraft[]): { title: s
       };
     }
     default: {
-      const correct = question.options.some((o) => o.key === question.correctKey);
+      const correct = question.questionType === "single" && question.options.some((o) => o.key === question.correctKey);
       return {
         title: question.text.trim() || "Nová otázka",
         detail: [
-          `${question.options.length} odpovědi`,
+          question.questionType === "single" ? "" : QUESTION_TYPE_LABEL[question.questionType],
+          hasOptions(question.questionType) ? `${question.options.length} odpovědi` : "",
           question.images.length > 1 ? `${question.images.length} obrázky` : question.images.length === 1 ? "obrázek" : "",
           question.linkUrl.trim() ? "odkaz" : "",
           correct ? `bodovaná (${question.points} b.${question.speedBonus ? " + bonus za rychlost" : ""})` : "",

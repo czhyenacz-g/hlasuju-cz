@@ -30,6 +30,8 @@ export const RATE_LIMITS = {
   registerPerParticipant: { limit: 10, windowSeconds: 60 },
   // Obnovení stavu účastníka po reloadu (vlastní jméno a hlasy).
   participantStatePerIp: { limit: 600, windowSeconds: 60 },
+  // Výpis otevřených odpovědí / bodů účastníkům (celá aula za NATem).
+  answersPerIp: { limit: 600, windowSeconds: 60 },
 } as const;
 
 /** IP ani participantId neukládáme v čitelné podobě, jen zkrácený hash. */

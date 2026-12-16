@@ -10,7 +10,7 @@ export type LeaderboardSlide = {
   points: number;
   speedBonus: boolean;
 };
-export type LeaderboardVote = { participantId: string; questionId: number; optionId: number };
+export type LeaderboardVote = { participantId: string; questionId: number; optionId: number | null };
 
 /**
  * Pořadí účastníků pro slajd žebříčku (čistá funkce, autoritativní výpočet
@@ -50,7 +50,8 @@ export function computeLeaderboard(
     if (!beforeIds.has(vote.questionId)) continue;
     const question = scored.get(vote.questionId);
     let gained = 0;
-    if (question && vote.optionId === question.correctOptionId) {
+    // Jiné typy než „jedna možnost“ správnou odpověď nemají (optionId null).
+    if (question && vote.optionId !== null && vote.optionId === question.correctOptionId) {
       const order = correctSoFar.get(question.id) ?? 0;
       correctSoFar.set(question.id, order + 1);
       gained = question.points + (question.speedBonus ? (LIMITS.SPEED_BONUS[order] ?? 0) : 0);

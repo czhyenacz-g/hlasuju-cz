@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QuestionImages } from "./QuestionImage.tsx";
 import QuestionLink from "./QuestionLink.tsx";
-import ResultsBarChart, { votesLabel } from "./ResultsBarChart.tsx";
+import AnswerForm from "./question-types/AnswerForm.tsx";
+import QuestionResults from "./question-types/QuestionResults.tsx";
 import { getPersistentParticipantId } from "../lib/participant-id.ts";
 import { formatClosingDay } from "../lib/polls/closing-date.ts";
 import { EMBED_HEIGHT_MESSAGE } from "../lib/polls/embed.ts";
-import type { FinalResultsView, PublicPollView } from "../lib/polls/types.ts";
+import { countLabel } from "../lib/polls/question-types/catalog.ts";
+import type { Answer, FinalResultsView, PublicPollView } from "../lib/polls/types.ts";
 
 type State =
   | { kind: "loading" }
@@ -80,7 +82,7 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
     void load(id);
   }, [load]);
 
-  async function vote(questionId: number, optionId: number) {
+  async function vote(questionId: number, answer: Answer) {
     if (!participantId || voting) return;
     setVoting(true);
     setVoteError(null);
@@ -88,7 +90,7 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
       const response = await fetch(`/api/polls/public/${publicCode}/vote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId, optionId, participantId }),
+        body: JSON.stringify({ questionId, answer, participantId }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -130,7 +132,7 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
 
         {state.kind === "question" && <QuestionStep poll={state.poll} embed={embed} voting={voting} onVote={vote} />}
 
-        {state.kind === "results" && <ResultsStep results={state.results} embed={embed} onRefresh={() => participantId && load(participantId)} />}
+        {state.kind === "results" && <ResultsStep results={state.results} publicCode={publicCode} participantId={participantId} embed={embed} onRefresh={() => participantId && load(participantId)} />}
 
         {voteError && (
           <p role="alert" className="mt-4 text-center text-sm text-red-700">
@@ -160,7 +162,7 @@ function QuestionStep({
   poll: PublicPollView;
   embed: boolean;
   voting: boolean;
-  onVote: (questionId: number, optionId: number) => void;
+  onVote: (questionId: number, answer: Answer) => void;
 }) {
   const question = poll.activeQuestion;
   if (poll.pollStatus !== "active" || !question) {
@@ -171,21 +173,11 @@ function QuestionStep({
     <div>
       {poll.title && <p className="text-sm font-semibold text-brand">{poll.title}</p>}
       <Heading className={`mt-1 font-bold text-gray-900 ${embed ? "text-xl" : "text-2xl sm:text-3xl"}`}>{question.text}</Heading>
-      {question.images.length > 0 && (
+      {question.questionType !== "pin_on_image" && question.images.length > 0 && (
         <QuestionImages images={question.images} maxHeightClass={embed ? "max-h-48" : "max-h-[32vh] sm:max-h-[40vh]"} className="mt-4" priority={!embed} />
       )}
-      <div className="mt-5 flex flex-col gap-2.5">
-        {question.options.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            onClick={() => onVote(question.id, option.id)}
-            disabled={voting}
-            className={`w-full rounded-2xl border-2 border-gray-200 bg-white px-5 text-left font-semibold text-gray-900 transition hover:border-brand hover:bg-brand-light/40 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20 active:scale-[0.99] disabled:opacity-60 ${embed ? "min-h-[48px] py-2.5" : "min-h-[60px] py-3.5 text-lg shadow-soft"}`}
-          >
-            {option.text}
-          </button>
-        ))}
+      <div className="mt-5">
+        <AnswerForm key={question.id} question={question} disabled={voting} compact={embed} onSubmit={(answer) => onVote(question.id, answer)} />
       </div>
       {question.link && <QuestionLink link={question.link} className="mt-4" />}
       <p className="mt-4 text-xs text-gray-500">
@@ -196,7 +188,19 @@ function QuestionStep({
   );
 }
 
-function ResultsStep({ results, embed, onRefresh }: { results: FinalResultsView; embed: boolean; onRefresh: () => void }) {
+function ResultsStep({
+  results,
+  publicCode,
+  participantId,
+  embed,
+  onRefresh,
+}: {
+  results: FinalResultsView;
+  publicCode: string;
+  participantId: string | null;
+  embed: boolean;
+  onRefresh: () => void;
+}) {
   const question = results.questions[0];
   if (!question) return <p className="py-8 text-center text-gray-700">Anketa nemá žádné výsledky.</p>;
   const closed = results.pollStatus === "closed";
@@ -205,21 +209,22 @@ function ResultsStep({ results, embed, onRefresh }: { results: FinalResultsView;
     <div>
       {results.title && <p className="text-sm font-semibold text-brand">{results.title}</p>}
       <Heading className={`mt-1 font-bold text-gray-900 ${embed ? "text-xl" : "text-2xl sm:text-3xl"}`}>{question.text}</Heading>
-      {question.participantSelectedOptionId !== null && (
+      {question.participantAnswer !== null && (
         <p className="mt-3 rounded-xl bg-pastel-green px-4 py-2.5 text-sm font-semibold text-emerald-800">✓ Děkujeme, váš hlas je započítaný.</p>
       )}
       {closed && <p className="mt-3 rounded-xl bg-pastel-blue px-4 py-2.5 text-sm text-gray-800">Anketa je ukončená, hlasovat už nelze.</p>}
       <div className="mt-4">
-        <ResultsBarChart
-          options={question.options}
-          totalVotes={question.totalVotes}
-          selectedOptionId={question.participantSelectedOptionId}
+        <QuestionResults
+          question={question}
+          // Bez hlasu server výpis odpovědí nevydá, proto i s ID účastníka.
+          answersBase={`/api/polls/public/${publicCode}/answers?participantId=${encodeURIComponent(participantId ?? "")}&`}
+          myAnswer={question.participantAnswer}
           correctOptionId={closed ? question.correctOptionId : null}
         />
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500">
         <span>
-          Celkem {question.totalVotes} {votesLabel(question.totalVotes)}
+          Celkem {countLabel(question.questionType, question.totalVotes)}
         </span>
         {!closed && (
           <button type="button" onClick={onRefresh} className="font-semibold text-brand hover:underline">

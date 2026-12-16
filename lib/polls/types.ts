@@ -8,6 +8,57 @@ export type PollMode = "live" | "self_service";
  */
 export type SlideKind = "question" | "content" | "results" | "leaderboard";
 
+/**
+ * Způsob odpovídání na otázku (docs/typy-hlasovani.md). Historická data
+ * jsou vždy "single". Jen "single" může mít správnou odpověď a body.
+ */
+export type QuestionType = "single" | "multiple" | "open" | "ranking" | "rating" | "scale" | "pin_on_image";
+
+/** Uložené nastavení typu — jen pole, která typ používá. Výchozí hodnoty: question-types/settings.ts. */
+export type QuestionSettings = {
+  /** multiple */
+  minSelections?: number;
+  /** multiple; null = bez omezení (všechny možnosti). */
+  maxSelections?: number | null;
+  /** open */
+  maxLength?: number;
+  /** scale */
+  scaleMin?: number;
+  scaleMax?: number;
+  minLabel?: string;
+  maxLabel?: string;
+  /** pin_on_image */
+  maxPoints?: number;
+};
+
+/** Bod v obrázku: 0–1 vzhledem k šířce a výšce samotného obrázku. */
+export type PinPoint = { x: number; y: number };
+
+/** Odpověď účastníka podle typu otázky (tvar API i stavu v prohlížeči). */
+export type Answer = { optionId: number } | { optionIds: number[] } | { text: string } | { value: number } | { points: PinPoint[] };
+
+export type RankingRow = {
+  optionId: number;
+  text: string;
+  /** Soutěžní pořadí, shodné body = shodné umístění („1, 2, 2, 4“). */
+  rank: number;
+  tied: boolean;
+  /** Součet bodů metodou Borda (1. místo N−1, poslední 0). */
+  points: number;
+  averagePlace: number | null;
+  firstPlaces: number;
+  /** Počet umístění na 1., 2., … N. místě. */
+  placements: number[];
+};
+
+/** Vyhodnocení podle typu. Počet respondentů je vždy `totalVotes` otázky. */
+export type QuestionResults =
+  | { type: "single" | "multiple"; selections: number }
+  | { type: "ranking"; rows: RankingRow[] }
+  | { type: "rating" | "scale"; average: number | null; median: number | null; distribution: { value: number; count: number }[] }
+  | { type: "open" }
+  | { type: "pin_on_image"; totalPoints: number };
+
 export type QuestionImage = { url: string; width: number; height: number; alt: string | null };
 export type QuestionLink = { url: string; label: string | null; showDuringVoting: boolean };
 
@@ -29,6 +80,9 @@ export type CreatePollQuestionInput = {
   points?: number;
   /** Bonus +3/+2/+1 pro první tři správné odpovědi (výchozí false). */
   speedBonus?: boolean;
+  /** Způsob odpovídání (výchozí "single"). */
+  questionType?: QuestionType;
+  settings?: QuestionSettings | null;
   /** „Zobrazovat čas“ v promítání (výchozí: otázka true, jinak false). */
   showTimer?: boolean;
   /** Obsahový slajd: text na střed (výchozí false = vlevo). */
@@ -66,6 +120,8 @@ export type UpdatePollQuestionInput = {
   speedBonus?: boolean;
   showTimer?: boolean;
   textCenter?: boolean;
+  questionType?: QuestionType;
+  settings?: QuestionSettings | null;
 };
 /** Obrázek na pozadí promítání (bez popisu — je dekorativní). */
 export type BackgroundImage = { url: string; width: number; height: number };
@@ -98,6 +154,8 @@ export type PublicPollView = {
   activeQuestion: {
     id: number;
     text: string;
+    questionType: QuestionType;
+    settings: QuestionSettings | null;
     /** 0–3 obrázky slajdu (zobrazí se vedle sebe), první = hlavní. */
     images: QuestionImage[];
     /** Jen pokud ho moderátor povolil ukázat už během hlasování. */
@@ -136,6 +194,9 @@ export type LeaderboardView = {
 export type ModeratorQuestionView = {
   id: number;
   kind: SlideKind;
+  questionType: QuestionType;
+  settings: QuestionSettings | null;
+  results: QuestionResults;
   text: string;
   body: string | null;
   resultsQuestionId: number | null;
@@ -151,6 +212,7 @@ export type ModeratorQuestionView = {
   leaderboard: LeaderboardView | null;
   position: number;
   status: QuestionStatus;
+  /** Počet respondentů (jeden hlas = jeden účastník, u všech typů). */
   totalVotes: number;
   /** 0–3 obrázky slajdu (zobrazí se vedle sebe), první = hlavní. */
   images: QuestionImage[];
@@ -183,6 +245,8 @@ export type ModeratorPollView = {
 export type EditorQuestion = {
   id: number;
   kind: SlideKind;
+  questionType: QuestionType;
+  settings: QuestionSettings | null;
   text: string;
   body: string | null;
   resultsQuestionId: number | null;
@@ -217,6 +281,11 @@ export type EditorContent = {
  * lidí, e-mail moderátora nebo moderatorToken). */
 export type FinalResultsQuestion = {
   id: number;
+  questionType: QuestionType;
+  settings: QuestionSettings | null;
+  results: QuestionResults;
+  /** Vlastní odpověď daného účastníka (null = nehlasoval). */
+  participantAnswer: Answer | null;
   text: string;
   position: number;
   /** 0–3 obrázky slajdu (zobrazí se vedle sebe), první = hlavní. */
@@ -246,3 +315,9 @@ export type QuestionResponsesPage = {
   offset: number;
   rows: QuestionResponseRow[];
 };
+
+/** Otevřená odpověď ve výpisu. `label` jen pro moderátora jmenovitého hlasování, jinak null. */
+export type OpenAnswerRow = { id: number; text: string; label: string | null };
+export type OpenAnswersPage = { type: "open"; total: number; rows: OpenAnswerRow[]; nextCursor: number | null };
+/** Všechny odevzdané body bez vazby na účastníky. */
+export type PinAnswers = { type: "pin_on_image"; points: PinPoint[] };

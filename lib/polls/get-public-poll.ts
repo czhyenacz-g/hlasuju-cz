@@ -4,7 +4,8 @@ import { getDb } from "../../db/index.ts";
 import { options, polls, questions } from "../../db/schema.ts";
 import { questionMediaColumns, toPublicLink, toQuestionImages, toQuestionLink } from "./question-media.ts";
 import { closeIfPastDeadline } from "./end-poll.ts";
-import type { PublicPollView } from "./types.ts";
+import { questionTypeColumns } from "./question-types/load-results.ts";
+import type { PublicPollView, QuestionType } from "./types.ts";
 
 /**
  * `null` = poll neexistuje NEBO vypršel (viz zadání "expiraci stačí
@@ -68,6 +69,8 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
       activeQuestion = {
         id: question.id,
         text: question.text,
+        questionType: question.questionType as QuestionType,
+        settings: question.settings,
         images: toQuestionImages(question),
         link: link?.showDuringVoting ? toPublicLink(link) : null,
         options: questionOptions,
@@ -105,6 +108,7 @@ function selectQuestion(pollId: number, questionId: number) {
       kind: questions.kind,
       resultsQuestionId: questions.resultsQuestionId,
       correctOptionId: questions.correctOptionId,
+      ...questionTypeColumns,
       ...questionMediaColumns,
     })
     .from(questions)

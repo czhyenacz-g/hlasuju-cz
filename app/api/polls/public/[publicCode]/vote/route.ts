@@ -28,11 +28,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ pub
   const notJson = rejectNonJson(request);
   if (notJson) return notJson;
 
-  const body = await readJsonBody(request, LIMITS.MAX_SMALL_BODY_BYTES);
+  const body = await readJsonBody(request, LIMITS.MAX_VOTE_BODY_BYTES);
   if (!body.ok) return body.response;
 
-  const { questionId, optionId, participantId } = (body.value ?? {}) as Record<string, unknown>;
-  if (typeof questionId !== "number" || typeof optionId !== "number" || typeof participantId !== "string") {
+  // `answer` podle typu otázky (lib/polls/types.ts Answer); samotné
+  // `optionId` je původní tvar pro jednu možnost (dřív načtené stránky).
+  const { questionId, optionId, answer, participantId } = (body.value ?? {}) as Record<string, unknown>;
+  const validAnswer = answer === undefined ? typeof optionId === "number" : typeof answer === "object" && answer !== null;
+  if (!Number.isSafeInteger(questionId) || !validAnswer || typeof participantId !== "string") {
     return jsonError("Neplatný požadavek.", 400);
   }
 
@@ -46,9 +49,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ pub
   ]);
   if (!limited.ok) return tooManyRequests(limited.retryAfterSeconds);
 
-  const result = await castVote(publicCode, questionId, optionId, participantId);
+  const result = await castVote(publicCode, questionId as number, answer ?? { optionId }, participantId);
 
   if (!result.ok) {
+    if (result.reason === "invalid_answer") return jsonError(result.message, 400);
     return jsonError(REASON_MESSAGE[result.reason], REASON_STATUS[result.reason] ?? 400);
   }
 

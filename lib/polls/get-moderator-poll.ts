@@ -1,11 +1,12 @@
 import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
-import { options, participants, polls, questions, votes } from "../../db/schema.ts";
+import { participants, polls, questions, votes } from "../../db/schema.ts";
 import { closeIfPastDeadline } from "./end-poll.ts";
 import { computeLeaderboard } from "./leaderboard.ts";
 import { LIMITS } from "./limits.ts";
 import { questionMediaColumns, timerColumns, toBackgroundImage, toQuestionImages, toQuestionLink, toTimer } from "./question-media.ts";
+import { loadQuestionResults, questionTypeColumns } from "./question-types/load-results.ts";
 import { isEmailConfigured } from "../email/send-email.ts";
 import { maskEmail, RESULTS_EMAIL_MAX_SENDS } from "./send-results-email.ts";
 import type { ModeratorPollView, ModeratorQuestionView } from "./types.ts";
@@ -57,6 +58,7 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
       speedBonus: questions.speedBonus,
       showTimer: questions.showTimer,
       textCenter: questions.textCenter,
+      ...questionTypeColumns,
       ...timerColumns,
       ...questionMediaColumns,
     })
@@ -64,35 +66,18 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
     .where(eq(questions.pollId, poll.id))
     .orderBy(questions.position);
 
-  const optionRows = await db
-    .select({
-      id: options.id,
-      questionId: options.questionId,
-      text: options.text,
-      position: options.position,
-      votes: sql<number>`count(${votes.id})`.mapWith(Number),
-    })
-    .from(options)
-    .innerJoin(questions, eq(options.questionId, questions.id))
-    .leftJoin(votes, eq(votes.optionId, options.id))
-    .where(eq(questions.pollId, poll.id))
-    .groupBy(options.id)
-    .orderBy(options.position);
-
-  const optionsByQuestion = new Map<number, ModeratorQuestionView["options"]>();
-  for (const row of optionRows) {
-    const list = optionsByQuestion.get(row.questionId) ?? [];
-    list.push({ id: row.id, text: row.text, votes: row.votes });
-    optionsByQuestion.set(row.questionId, list);
-  }
+  const resultsByQuestion = await loadQuestionResults(questionRows);
 
   const { leaderboardFor, fastestFor } = await loadLeaderboards(poll.id, poll.requireParticipantName, questionRows);
 
   const questionViews: ModeratorQuestionView[] = questionRows.map((q) => {
-    const questionOptions = optionsByQuestion.get(q.id) ?? [];
+    const loaded = resultsByQuestion.get(q.id)!;
     return {
       id: q.id,
       kind: q.kind as ModeratorQuestionView["kind"],
+      questionType: q.questionType as ModeratorQuestionView["questionType"],
+      settings: q.settings,
+      results: loaded.results,
       text: q.text,
       body: q.body,
       resultsQuestionId: q.resultsQuestionId,
@@ -108,9 +93,9 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
       status: q.status as ModeratorQuestionView["status"],
       images: toQuestionImages(q),
       link: toQuestionLink(q),
-      options: questionOptions,
+      options: loaded.options,
       correctOptionId: q.correctOptionId,
-      totalVotes: questionOptions.reduce((sum, o) => sum + o.votes, 0),
+      totalVotes: loaded.respondents,
     };
   });
 

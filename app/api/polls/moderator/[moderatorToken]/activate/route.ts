@@ -3,7 +3,7 @@ import { activateQuestion } from "../../../../../../lib/polls/activate-question.
 import { LIMITS } from "../../../../../../lib/polls/limits.ts";
 import { jsonError, readJsonBody } from "../../../../../../lib/http.ts";
 
-const REASON_STATUS = { poll_not_found: 404, poll_closed: 409, question_not_found: 400, not_live: 409 } as const;
+const REASON_STATUS = { poll_not_found: 404, poll_closed: 409, question_not_found: 400, not_live: 409, image_missing: 409 } as const;
 
 export async function POST(request: Request, { params }: { params: Promise<{ moderatorToken: string }> }) {
   const { moderatorToken } = await params;
@@ -18,7 +18,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ mod
 
   const result = await activateQuestion(moderatorToken, questionId);
   if (!result.ok) {
-    const message = result.reason === "poll_closed" ? "Hlasování už bylo ukončeno." : "Otázku se nepodařilo spustit.";
+    const message = result.reason === "poll_closed" ? "Hlasování už bylo ukončeno." : result.reason === "image_missing" ? "U otázky chybí obrázek. Doplňte ho v úpravách." : "Otázku se nepodařilo spustit.";
     return jsonError(message, REASON_STATUS[result.reason]);
   }
 

@@ -1,0 +1,236 @@
+"use client";
+
+import { useState, type FormEvent, type ReactNode } from "react";
+import { parseAnswer } from "../../lib/polls/question-types/answers.ts";
+import { plural } from "../../lib/polls/question-types/catalog.ts";
+import { describeSettings } from "../../lib/polls/question-types/describe.ts";
+import { resolveSettings, type ResolvedSettings } from "../../lib/polls/question-types/settings.ts";
+import type { Answer, PublicPollView } from "../../lib/polls/types.ts";
+import PinAnswer from "./PinAnswer.tsx";
+import RankingAnswer from "./RankingAnswer.tsx";
+
+export type AnswerQuestion = NonNullable<PublicPollView["activeQuestion"]>;
+export type AnswerFormProps = {
+  question: AnswerQuestion;
+  disabled: boolean;
+  /** Vložený widget — menší prvky. */
+  compact?: boolean;
+  onSubmit: (answer: Answer) => void;
+};
+
+/**
+ * Odpovídání podle typu otázky. Volající dá `key={question.id}`, aby se
+ * rozdělaná odpověď nepřenesla k další otázce. Jedna možnost se odesílá
+ * hned klepnutím (jako dosud), ostatní typy až tlačítkem.
+ */
+export default function AnswerForm(props: AnswerFormProps) {
+  switch (props.question.questionType) {
+    case "multiple":
+      return <MultipleAnswer {...props} />;
+    case "open":
+      return <OpenAnswer {...props} />;
+    case "ranking":
+      return <RankingAnswer {...props} />;
+    case "rating":
+      return <RatingAnswer {...props} />;
+    case "scale":
+      return <ScaleAnswer {...props} />;
+    case "pin_on_image":
+      return <PinAnswer {...props} />;
+    default:
+      return <SingleAnswer {...props} />;
+  }
+}
+
+function settingsOf(question: AnswerQuestion): ResolvedSettings {
+  return resolveSettings(question.questionType, question.settings, question.options.length);
+}
+
+/** Společný rámec: prvky typu, nápověda a tlačítko aktivní jen s platnou odpovědí. */
+export function SubmitFrame({
+  question,
+  answer,
+  disabled,
+  hint,
+  onSubmit,
+  children,
+}: Pick<AnswerFormProps, "question" | "disabled" | "onSubmit"> & { answer: unknown; hint?: ReactNode; children: ReactNode }) {
+  const parsed = parseAnswer(question, answer);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (parsed.ok && !disabled) onSubmit(parsed.answer);
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      {children}
+      {hint && <p className="text-center text-sm text-gray-600">{hint}</p>}
+      <button
+        type="submit"
+        disabled={disabled || !parsed.ok}
+        className="min-h-[56px] w-full rounded-2xl bg-brand px-6 py-3 text-lg font-semibold text-white shadow-soft transition hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30 disabled:opacity-50"
+      >
+        {disabled ? "Odesílám…" : "Odeslat odpověď"}
+      </button>
+    </form>
+  );
+}
+
+function SingleAnswer({ question, disabled, compact, onSubmit }: AnswerFormProps) {
+  return (
+    <div className={`flex flex-col ${compact ? "gap-2.5" : "gap-3"}`}>
+      {question.options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => onSubmit({ optionId: option.id })}
+          disabled={disabled}
+          className={`w-full rounded-2xl border-2 border-gray-200 bg-white font-semibold text-gray-900 transition hover:border-brand hover:bg-brand-light/40 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20 active:scale-[0.99] disabled:opacity-60 ${
+            compact ? "min-h-[48px] px-5 py-2.5 text-left" : "min-h-[64px] px-6 py-4 text-lg shadow-soft"
+          }`}
+        >
+          {option.text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function MultipleAnswer({ question, disabled, compact, onSubmit }: AnswerFormProps) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const { maxSelections: max } = settingsOf(question);
+  const full = picked.length >= max;
+  const limit = describeSettings(question.questionType, question.settings, question.options.length);
+
+  return (
+    <SubmitFrame question={question} answer={{ optionIds: picked }} disabled={disabled} onSubmit={onSubmit} hint={`${limit} Vybráno: ${picked.length}`}>
+      <div role="group" aria-label="Odpovědi" className={`flex flex-col ${compact ? "gap-2.5" : "gap-3"}`}>
+        {question.options.map((option) => {
+          const checked = picked.includes(option.id);
+          return (
+            <label
+              key={option.id}
+              className={`flex w-full cursor-pointer items-center gap-4 rounded-2xl border-2 px-5 font-semibold text-gray-900 transition focus-within:ring-4 focus-within:ring-brand/20 ${
+                checked ? "border-brand bg-brand-light" : "border-gray-200 bg-white hover:border-brand/50"
+              } ${!checked && full ? "cursor-not-allowed opacity-50" : ""} ${compact ? "min-h-[48px] py-2.5" : "min-h-[64px] py-4 text-lg shadow-soft"}`}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={disabled || (!checked && full)}
+                onChange={() => setPicked((current) => (checked ? current.filter((id) => id !== option.id) : [...current, option.id]))}
+                className="h-6 w-6 shrink-0 accent-brand"
+              />
+              <span className="min-w-0 break-words">{option.text}</span>
+            </label>
+          );
+        })}
+      </div>
+    </SubmitFrame>
+  );
+}
+
+function OpenAnswer({ question, disabled, compact, onSubmit }: AnswerFormProps) {
+  const [text, setText] = useState("");
+  const { maxLength } = settingsOf(question);
+  return (
+    <SubmitFrame
+      question={question}
+      answer={{ text }}
+      disabled={disabled}
+      onSubmit={onSubmit}
+      hint="Vaši odpověď uvidí pořadatel a ve výsledcích i ostatní. Nepište do ní osobní údaje."
+    >
+      <label className="flex flex-col gap-1.5">
+        <span className="sr-only">Vaše odpověď</span>
+        <textarea
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          maxLength={maxLength}
+          rows={compact ? 4 : 6}
+          placeholder="Napište svou odpověď…"
+          className="w-full resize-y rounded-2xl border-2 border-gray-200 bg-white px-4 py-3 text-lg text-gray-900 shadow-soft focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15"
+        />
+        <span className="text-right text-xs text-gray-500">
+          {text.length} / {maxLength}
+        </span>
+      </label>
+    </SubmitFrame>
+  );
+}
+
+function RatingAnswer({ question, disabled, onSubmit }: AnswerFormProps) {
+  const [value, setValue] = useState<number | null>(null);
+  return (
+    <SubmitFrame question={question} answer={{ value }} disabled={disabled} onSubmit={onSubmit}>
+      <fieldset disabled={disabled}>
+        <legend className="sr-only">Počet hvězdiček</legend>
+        <div className="flex justify-center gap-1 sm:gap-2">
+          {[1, 2, 3, 4, 5].map((star) => {
+            const filled = value !== null && star <= value;
+            return (
+              <label key={star} className="cursor-pointer rounded-xl p-1 focus-within:ring-4 focus-within:ring-brand/30">
+                <input type="radio" name={`stars-${question.id}`} value={star} checked={value === star} onChange={() => setValue(star)} className="sr-only" />
+                <span className="sr-only">
+                  {star} {plural(star, "hvězdička", "hvězdičky", "hvězdiček")}
+                </span>
+                <Star filled={filled} className="h-12 w-12 transition active:scale-90 sm:h-14 sm:w-14" />
+              </label>
+            );
+          })}
+        </div>
+        <p aria-hidden="true" className="mt-3 text-center text-2xl font-bold text-gray-900">
+          {value === null ? <span className="text-base font-normal text-gray-500">Klepněte na hvězdičku</span> : `${value} z 5`}
+        </p>
+      </fieldset>
+    </SubmitFrame>
+  );
+}
+
+export function Star({ filled, className }: { filled: boolean; className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={`${className} ${filled ? "fill-amber-400 stroke-amber-600" : "fill-white stroke-gray-400"}`} strokeWidth="1.3" strokeLinejoin="round">
+      <path d="M12 2.8l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.6l-5.8 3 1.1-6.4L2.6 9.6l6.5-.9z" />
+    </svg>
+  );
+}
+
+function ScaleAnswer({ question, disabled, onSubmit }: AnswerFormProps) {
+  const [value, setValue] = useState<number | null>(null);
+  const { scaleMin, scaleMax, minLabel, maxLabel } = settingsOf(question);
+  const values = Array.from({ length: scaleMax - scaleMin + 1 }, (_, index) => scaleMin + index);
+  return (
+    <SubmitFrame question={question} answer={{ value }} disabled={disabled} onSubmit={onSubmit}>
+      <fieldset disabled={disabled}>
+        <legend className="sr-only">Hodnota na škále</legend>
+        {/* Na mobilu se dlouhá škála zalomí do dvou řádků, tlačítka zůstanou velká. */}
+        <div className={`grid gap-2 ${values.length > 7 ? "grid-cols-6 sm:flex" : "flex"}`}>
+          {values.map((item) => (
+            <label
+              key={item}
+              className={`flex min-h-[52px] min-w-0 flex-1 cursor-pointer items-center justify-center rounded-xl border-2 text-lg font-bold transition focus-within:ring-4 focus-within:ring-brand/30 ${
+                value === item ? "scale-105 border-brand bg-brand text-white shadow-soft" : "border-gray-200 bg-white text-gray-900 hover:border-brand"
+              }`}
+            >
+              <input type="radio" name={`scale-${question.id}`} value={item} checked={value === item} onChange={() => setValue(item)} className="sr-only" />
+              {item}
+              {item === scaleMin && minLabel && <span className="sr-only"> – {minLabel}</span>}
+              {item === scaleMax && maxLabel && <span className="sr-only"> – {maxLabel}</span>}
+            </label>
+          ))}
+        </div>
+        <ScaleLabels min={scaleMin} max={scaleMax} minLabel={minLabel} maxLabel={maxLabel} className="mt-2 text-sm" />
+      </fieldset>
+    </SubmitFrame>
+  );
+}
+
+/** Popisky krajních hodnot škály (i ve výsledcích a na plátně). */
+export function ScaleLabels({ min, max, minLabel, maxLabel, className = "" }: { min: number; max: number; minLabel: string; maxLabel: string; className?: string }) {
+  if (!minLabel && !maxLabel) return null;
+  return (
+    <div aria-hidden="true" className={`flex justify-between gap-6 text-gray-600 ${className}`}>
+      <span className="min-w-0 break-words">{minLabel && `${min} = ${minLabel}`}</span>
+      <span className="min-w-0 break-words text-right">{maxLabel && `${max} = ${maxLabel}`}</span>
+    </div>
+  );
+}

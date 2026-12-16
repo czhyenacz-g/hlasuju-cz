@@ -3,6 +3,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { options, polls, questions, votes } from "../../db/schema.ts";
 import { questionMediaColumns, toBackgroundImage, toQuestionImages, toQuestionLink } from "./question-media.ts";
+import { questionTypeColumns } from "./question-types/load-results.ts";
 import { isQuestionLocked } from "./update-poll-content.ts";
 import type { EditorContent, EditorQuestion, PollStatus, QuestionStatus } from "./types.ts";
 
@@ -31,6 +32,7 @@ export async function getEditorContent(moderatorToken: string): Promise<EditorCo
       speedBonus: questions.speedBonus,
       showTimer: questions.showTimer,
       textCenter: questions.textCenter,
+      ...questionTypeColumns,
       ...questionMediaColumns,
     })
     .from(questions)
@@ -72,6 +74,8 @@ export async function getEditorContent(moderatorToken: string): Promise<EditorCo
       return {
         id: row.id,
         kind: row.kind as EditorQuestion["kind"],
+        questionType: row.questionType as EditorQuestion["questionType"],
+        settings: row.settings,
         text: row.text,
         body: row.body,
         resultsQuestionId: row.resultsQuestionId,

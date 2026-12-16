@@ -1,6 +1,8 @@
 import { LIMITS } from "./limits.ts";
 import { parseClosingDate } from "./closing-date.ts";
-import type { CreatePollInput, QuestionImage, QuestionLink, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
+import { hasOptions, isQuestionType } from "./question-types/catalog.ts";
+import { validateSettings } from "./question-types/settings.ts";
+import type { CreatePollInput, QuestionImage, QuestionLink, QuestionType, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
 
 export type ValidationResult = { ok: true; value: CreatePollInput } | { ok: false; error: string };
 export type UpdateValidationResult = { ok: true; value: UpdatePollInput } | { ok: false; error: string };
@@ -280,18 +282,25 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
     if (text.length > LIMITS.MAX_QUESTION_LENGTH) {
       return { ok: false, error: `${prefix}: text může mít nejvýš ${LIMITS.MAX_QUESTION_LENGTH} znaků.` };
     }
-    if (!Array.isArray(q.options)) {
+    const questionType: QuestionType | null = q.questionType === undefined || q.questionType === null ? "single" : isQuestionType(q.questionType) ? q.questionType : null;
+    if (!questionType) return { ok: false, error: `${prefix}: neznámý typ otázky.` };
+    const withOptions = hasOptions(questionType);
+    const rawOptions = withOptions ? q.options : (q.options ?? []);
+    if (!Array.isArray(rawOptions)) {
       return { ok: false, error: `${prefix}: chybí odpovědi.` };
     }
-    if (q.options.length < LIMITS.MIN_OPTIONS) {
+    if (!withOptions && rawOptions.length > 0) {
+      return { ok: false, error: `${prefix}: tento typ otázky nemá předem zadané odpovědi.` };
+    }
+    if (withOptions && rawOptions.length < LIMITS.MIN_OPTIONS) {
       return { ok: false, error: `${prefix}: zadejte aspoň ${LIMITS.MIN_OPTIONS} odpovědi.` };
     }
-    if (q.options.length > LIMITS.MAX_OPTIONS) {
+    if (rawOptions.length > LIMITS.MAX_OPTIONS) {
       return { ok: false, error: `${prefix}: nejvýš ${LIMITS.MAX_OPTIONS} odpovědí.` };
     }
 
     const options: UpdatePollQuestionInput["options"] = [];
-    for (const [optIndex, rawOption] of q.options.entries()) {
+    for (const [optIndex, rawOption] of rawOptions.entries()) {
       const optPrefix = `${prefix}, odpověď ${optIndex + 1}`;
       if (typeof rawOption !== "object" || rawOption === null) {
         return { ok: false, error: `${optPrefix}: neplatný formát.` };
@@ -312,11 +321,22 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
       options.push(optionId === undefined ? { text: optionText } : { id: optionId, text: optionText });
     }
 
+    const settings = validateSettings(questionType, q.settings, options.length);
+    if (!settings.ok) return { ok: false, error: `${prefix}: ${settings.error}` };
+
+    // Při vytváření se obrázek nahraje až potom; bez něj se nedá hlasovat (cast-vote.ts).
+    if (questionType === "pin_on_image" && mode === "update" && images.length !== 1) {
+      return { ok: false, error: `${prefix}: nahrajte právě jeden obrázek.` };
+    }
+
     const link = validateLinkInput(q.link);
     if (!link.ok) return { ok: false, error: `${prefix}: ${link.error}` };
 
     // Nepovinná správná odpověď = index do `options` (nejvýš jedna z principu).
     let correctOptionIndex: number | null = null;
+    if (questionType !== "single" && q.correctOptionIndex !== undefined && q.correctOptionIndex !== null) {
+      return { ok: false, error: `${prefix}: správnou odpověď může mít jen otázka s jednou možností.` };
+    }
     if (q.correctOptionIndex !== undefined && q.correctOptionIndex !== null) {
       if (!Number.isInteger(q.correctOptionIndex) || (q.correctOptionIndex as number) < 0 || (q.correctOptionIndex as number) >= options.length) {
         return { ok: false, error: `${prefix}: neplatná správná odpověď.` };
@@ -346,6 +366,8 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
     questions.push({
       ...(id === undefined ? {} : { id }),
       kind,
+      questionType,
+      settings: settings.value,
       text,
       options,
       images,
@@ -442,6 +464,8 @@ export function validateCreatePollInput(input: unknown): ValidationResult {
         resultsQuestionIndex: q.resultsQuestionIndex,
         points: q.points,
         speedBonus: q.speedBonus,
+        questionType: q.questionType,
+        settings: q.settings,
         showTimer: q.showTimer,
         textCenter: q.textCenter,
       })),

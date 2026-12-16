@@ -2,6 +2,8 @@ import "server-only";
 import { and, eq, gt } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { participants, polls, questions, votes } from "../../db/schema.ts";
+import { fromAnswerColumns } from "./question-types/answers.ts";
+import type { Answer } from "./types.ts";
 import { normalizeParticipantName } from "./validate.ts";
 
 export type RegisterParticipantResult =
@@ -49,7 +51,13 @@ export async function registerParticipant(
   return { ok: true, name: stored.name };
 }
 
-export type ParticipantState = { name: string | null; votes: Record<string, number> };
+export type ParticipantState = {
+  name: string | null;
+  /** Původní tvar (jen otázky s jednou možností) pro dřív načtené stránky. */
+  votes: Record<string, number>;
+  /** Vlastní odpovědi všech typů podle ID otázky. */
+  answers: Record<string, Answer>;
+};
 
 /**
  * Stav JEDNOHO účastníka po obnovení stránky: jeho vlastní jméno (jen u
@@ -75,10 +83,23 @@ export async function getParticipantState(publicCode: string, participantId: unk
         .limit(1)
     : [];
   const myVotes = await db
-    .select({ questionId: votes.questionId, optionId: votes.optionId })
+    .select({
+      questionId: votes.questionId,
+      optionId: votes.optionId,
+      answerOptionIds: votes.answerOptionIds,
+      answerText: votes.answerText,
+      answerValue: votes.answerValue,
+      answerPoints: votes.answerPoints,
+    })
     .from(votes)
     .innerJoin(questions, eq(votes.questionId, questions.id))
     .where(and(eq(questions.pollId, poll.id), eq(votes.participantId, participantId)));
 
-  return { name: registered?.name ?? null, votes: Object.fromEntries(myVotes.map((vote) => [String(vote.questionId), vote.optionId])) };
+  const state: ParticipantState = { name: registered?.name ?? null, votes: {}, answers: {} };
+  for (const vote of myVotes) {
+    const answer = fromAnswerColumns(vote);
+    if (answer) state.answers[String(vote.questionId)] = answer;
+    if (vote.optionId !== null) state.votes[String(vote.questionId)] = vote.optionId;
+  }
+  return state;
 }

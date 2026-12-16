@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { QuestionImages } from "../../../components/QuestionImage.tsx";
 import QuestionLink from "../../../components/QuestionLink.tsx";
-import ResultsBarChart, { votesLabel } from "../../../components/ResultsBarChart.tsx";
+import QuestionResults from "../../../components/question-types/QuestionResults.tsx";
 import AlphegaAffiliateBanner from "../../../components/AlphegaAffiliateBanner.tsx";
 import ResultsEmailButton from "./ResultsEmailButton.tsx";
 import { overallSuccess, questionSuccess } from "../../../lib/polls/stats.ts";
+import { countLabel } from "../../../lib/polls/question-types/catalog.ts";
 import { embedCode } from "../../../lib/polls/embed.ts";
 import type { ModeratorPollView, ModeratorQuestionView, QuestionResponsesPage } from "../../../lib/polls/types.ts";
 
@@ -75,7 +76,7 @@ export default function ModeratorFinalSummary({
               <span className="w-6 shrink-0 text-gray-400">{index + 1}.</span>
               <span className="min-w-0 flex-1 truncate text-gray-800">{question.text}</span>
               <span className="shrink-0 text-gray-500">
-                {question.totalVotes} {votesLabel(question.totalVotes)}
+                {countLabel(question.questionType, question.totalVotes)}
               </span>
               {questionRate !== null && (
                 <span className="shrink-0 rounded-full bg-pastel-green px-2.5 py-0.5 font-semibold text-emerald-800">✓ {questionRate} %</span>
@@ -133,6 +134,12 @@ export default function ModeratorFinalSummary({
           >
             {copyLabel}
           </button>
+          <a
+            href={`/api/polls/moderator/${moderatorToken}/results-csv`}
+            className="rounded-xl border-2 border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
+          >
+            Stáhnout výsledky (CSV)
+          </a>
           {poll.requireParticipantName && (
             <a
               href={`/api/polls/moderator/${moderatorToken}/responses-csv`}
@@ -200,25 +207,33 @@ function QuestionResultCard({ question, index, moderatorToken }: { question: Mod
       <h2 className="text-xl font-bold text-gray-900">
         {index + 1}. {question.text}
       </h2>
-      {question.images.length > 0 && (
+      {question.questionType !== "pin_on_image" && question.images.length > 0 && (
         <div className="mt-3">
           <QuestionImages images={question.images} maxHeightClass="max-h-56" />
         </div>
       )}
       <div className="mt-4">
-        <ResultsBarChart
-          options={question.options}
-          totalVotes={question.totalVotes}
+        <QuestionResults
+          question={question}
+          answersBase={`/api/polls/moderator/${moderatorToken}/answers?`}
+          imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`}
           correctOptionId={question.status === "ended" ? question.correctOptionId : null}
         />
       </div>
       <p className="mt-2 text-sm text-gray-500">
-        Celkem: {question.totalVotes} {votesLabel(question.totalVotes)}
+        Celkem: {countLabel(question.questionType, question.totalVotes)}
         {rate !== null && ` · správně ${rate} %`}
       </p>
       {question.link && <QuestionLink link={question.link} className="mt-3" />}
 
-      {question.totalVotes > 0 && (
+      <a
+        href={`/api/polls/moderator/${moderatorToken}/results-csv?questionId=${question.id}`}
+        className="mr-2 mt-4 inline-block rounded-xl border-2 border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:border-brand hover:text-brand"
+      >
+        Stáhnout CSV
+      </a>
+      {/* Otevřené odpovědi jsou vypsané výš celé, další tabulka by je jen opakovala. */}
+      {question.totalVotes > 0 && question.questionType !== "open" && (
         <button
           type="button"
           onClick={() => setShowResponses((value) => !value)}
@@ -280,7 +295,7 @@ function ResponsesTable({ moderatorToken, questionId }: { moderatorToken: string
               {rows.map((row, index) => (
                 <tr key={index}>
                   <td className="break-words px-3 py-2 sm:px-4 text-gray-900">{row.label}</td>
-                  <td className="break-words px-3 py-2 sm:px-4 text-gray-800">{row.optionText}</td>
+                  <td className="whitespace-pre-wrap break-words px-3 py-2 sm:px-4 text-gray-800">{row.optionText}</td>
                   {hasResult && (
                     <td className={`whitespace-nowrap px-3 py-2 font-semibold sm:px-4 ${row.correct ? "text-emerald-700" : "text-red-700"}`}>
                       {row.correct ? "✓ Správně" : "× Nesprávně"}

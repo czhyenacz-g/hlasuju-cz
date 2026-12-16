@@ -6,9 +6,13 @@ import { getOrCreateParticipantId } from "../../lib/participant-id.ts";
 import AlphegaAffiliateBanner from "../../components/AlphegaAffiliateBanner.tsx";
 import { QuestionImages } from "../../components/QuestionImage.tsx";
 import QuestionLink from "../../components/QuestionLink.tsx";
-import ResultsBarChart from "../../components/ResultsBarChart.tsx";
+import AnswerForm from "../../components/question-types/AnswerForm.tsx";
+import AnswerSummary from "../../components/question-types/AnswerSummary.tsx";
+import QuestionResults from "../../components/question-types/QuestionResults.tsx";
+import ShareButtons from "../../components/ShareButtons.tsx";
+import { countLabel } from "../../lib/polls/question-types/catalog.ts";
 import { LIMITS } from "../../lib/polls/limits.ts";
-import type { FinalResultsView, PublicPollView } from "../../lib/polls/types.ts";
+import type { Answer, FinalResultsView, PublicPollView } from "../../lib/polls/types.ts";
 
 // Jmenovité hlasování: jméno potvrzené serverem si pamatujeme pro dané
 // hlasování, aby se nezadávalo znovu (server ho stejně drží k participantId).
@@ -33,20 +37,20 @@ function storeName(publicCode: string, name: string | null) {
   }
 }
 
-// Odeslané odpovědi (ID otázky → ID odpovědi) — po obnovení stránky se
+// Odeslané odpovědi (ID otázky → odpověď) — po obnovení stránky se
 // načtou ze serveru (jen vlastní, podle participantId), takže se účastníkovi
 // u už zodpovězené otázky znovu neukáže formulář. Server má vlastní
 // nezávislou ochranu (unique index), tohle je jen pro UX.
 export default function PollParticipant({ publicCode }: { publicCode: string }) {
   const [participantId, setParticipantId] = useState<string | null>(null);
-  const [myVotes, setMyVotes] = useState<Record<string, number>>({});
+  const [myVotes, setMyVotes] = useState<Record<string, Answer>>({});
   const [voting, setVoting] = useState(false);
   const [voteError, setVoteError] = useState<string | null>(null);
   const [participantName, setParticipantName] = useState<string | null>(null);
 
   // Hlasy odeslané z tohoto zařízení během běžícího načítání stavu — ty
   // odpověď serveru nesmí přepsat (mohla vzniknout dřív než zápis hlasu).
-  const castDuringSyncRef = useRef<Record<string, number>>({});
+  const castDuringSyncRef = useRef<Record<string, Answer>>({});
   const syncControllerRef = useRef<AbortController | null>(null);
 
   /**
@@ -63,9 +67,9 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
       castDuringSyncRef.current = {};
       fetch(`/api/polls/public/${publicCode}/participant?participantId=${encodeURIComponent(id)}`, { signal: controller.signal, cache: "no-store" })
         .then((response) => (response.ok ? response.json() : null))
-        .then((state: { name: string | null; votes: Record<string, number> } | null) => {
+        .then((state: { name: string | null; answers: Record<string, Answer> } | null) => {
           if (!state || controller.signal.aborted) return;
-          setMyVotes({ ...state.votes, ...castDuringSyncRef.current });
+          setMyVotes({ ...state.answers, ...castDuringSyncRef.current });
           if (state.name) {
             storeName(publicCode, state.name);
             setParticipantName(state.name);
@@ -130,7 +134,7 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
     if (previous !== null && previous !== activeSlideKey) syncWithServer(participantId);
   }, [activeSlideKey, participantId, syncWithServer]);
 
-  async function castVote(optionId: number) {
+  async function castVote(answer: Answer) {
     if (!activeQuestion || !participantId || voting) return;
     setVoting(true);
     setVoteError(null);
@@ -138,7 +142,7 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
       const response = await fetch(`/api/polls/public/${publicCode}/vote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId: activeQuestion.id, optionId, participantId }),
+        body: JSON.stringify({ questionId: activeQuestion.id, answer, participantId }),
       });
       const body = await response.json();
       if (response.status === 403) {
@@ -152,8 +156,8 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
         return;
       }
       const questionId = activeQuestion.id;
-      castDuringSyncRef.current[String(questionId)] = optionId;
-      setMyVotes((current) => ({ ...current, [String(questionId)]: current[String(questionId)] ?? optionId }));
+      castDuringSyncRef.current[String(questionId)] = answer;
+      setMyVotes((current) => ({ ...current, [String(questionId)]: current[String(questionId)] ?? answer }));
     } catch {
       setVoteError("Hlas se nepodařilo zaznamenat. Zkuste to prosím znovu.");
     } finally {
@@ -211,7 +215,7 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
             <AnswerEvaluation
               options={closedQuestion.options}
               correctOptionId={closedQuestion.correctOptionId}
-              myOptionId={myVotes[String(closedQuestion.id)] ?? null}
+              myOptionId={optionIdOf(myVotes[String(closedQuestion.id)])}
             />
           )}
           {closedQuestion.link && <QuestionLink link={closedQuestion.link} className="mt-3" />}
@@ -231,19 +235,14 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
     );
   }
 
-  const myOptionId = myVotes[String(activeQuestion.id)];
-  if (myOptionId !== undefined) {
+  const myAnswer = myVotes[String(activeQuestion.id)];
+  if (myAnswer !== undefined) {
     // Hlas je odeslaný, hlavní úkol dokončen -> compact banner je tu v
     // pořádku (viz zadání "zobraz ho ve chvíli, kdy uživatel odešle
     // odpověď"), nikdy ale nad/mezi otázkou a odpověďmi výš.
-    const optionText = activeQuestion.options.find((option) => option.id === myOptionId)?.text;
     return (
       <StateScreen title="✓ Hlas byl zaznamenán" message="Čekáme na další otázku…" showAd>
-        {optionText && (
-          <p className="mt-4 rounded-xl bg-pastel-green px-4 py-3 text-gray-800">
-            Vaše odpověď: <span className="font-semibold">{optionText}</span>
-          </p>
-        )}
+        <AnswerSummary questionType={activeQuestion.questionType} answer={myAnswer} options={activeQuestion.options} className="mt-4" />
       </StateScreen>
     );
   }
@@ -251,33 +250,30 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
   // Obrázek smí zabrat jen část výšky displeje, aby odpovědi zůstaly
   // dosažitelné bez dlouhého scrollování; detail ukáže zvětšení (tap).
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center px-4 py-6 sm:py-10">
-      <div className="w-full max-w-md">
-        {activeQuestion.images.length > 0 && (
+    // Bod v obrázku: obrázek je sama odpověď, dostane celou dostupnou šířku.
+    // Obsah se nestředí svisle — hláška nebo tlačítko pod obrázkem by ho
+    // jinak při označování posunuly pod prstem.
+    <main className={`flex min-h-screen flex-col items-center px-4 py-6 sm:py-10 ${activeQuestion.questionType === "pin_on_image" ? "" : "justify-center"}`}>
+      <div className={`w-full ${activeQuestion.questionType === "pin_on_image" ? "max-w-4xl" : "max-w-md"}`}>
+        {activeQuestion.questionType !== "pin_on_image" && activeQuestion.images.length > 0 && (
           <QuestionImages images={activeQuestion.images} maxHeightClass="max-h-[32vh] sm:max-h-[40vh]" className="mb-5" priority />
         )}
         <h1 className="text-center text-2xl font-bold text-gray-900 sm:text-3xl">{activeQuestion.text}</h1>
 
-        <div className="mt-6 flex flex-col gap-3 sm:mt-8">
-          {activeQuestion.options.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => castVote(option.id)}
-              disabled={voting || !participantId}
-              className="min-h-[64px] w-full rounded-2xl border-2 border-gray-200 bg-white px-6 py-4 text-lg font-semibold text-gray-900 shadow-soft transition hover:border-brand hover:bg-brand-light/40 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20 active:scale-[0.99] disabled:opacity-60"
-            >
-              {option.text}
-            </button>
-          ))}
+        <div className="mt-6 sm:mt-8">
+          <AnswerForm key={activeQuestion.id} question={activeQuestion} disabled={voting || !participantId} onSubmit={castVote} />
         </div>
 
-        {voteError && <p className="mt-4 text-center text-sm text-red-600">{voteError}</p>}
+        {voteError && <p role="alert" className="mt-4 text-center text-sm text-red-600">{voteError}</p>}
 
         {activeQuestion.link && <QuestionLink link={activeQuestion.link} className="mt-6" />}
       </div>
     </main>
   );
+}
+
+function optionIdOf(answer: Answer | undefined): number | null {
+  return answer && "optionId" in answer ? answer.optionId : null;
 }
 
 // Vyhodnocení ukončené otázky se správnou odpovědí (bez počtů hlasů —
@@ -465,7 +461,7 @@ function FinalResultsSection({ publicCode, participantId }: { publicCode: string
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-md px-4 py-10">
+    <main className={`mx-auto min-h-screen px-4 py-10 ${data.questions.some((q) => q.questionType === "pin_on_image") ? "max-w-3xl" : "max-w-md"}`}>
       <h1 className="text-center text-3xl font-bold text-gray-900">Hlasování skončilo</h1>
       {data.title && <p className="mt-2 text-center text-lg text-gray-600">{data.title}</p>}
 
@@ -475,25 +471,33 @@ function FinalResultsSection({ publicCode, participantId }: { publicCode: string
             <h2 className="text-xl font-bold text-gray-900">
               {index + 1}. {q.text}
             </h2>
-            {q.participantSelectedOptionId === null && (
+            <p className="mt-1 text-sm text-gray-500">{countLabel(q.questionType, q.totalVotes)}</p>
+            {q.participantAnswer === null && (
               <p className="mt-2 text-sm text-gray-500">Na tuto otázku jste nehlasoval/a.</p>
             )}
-            {q.images.length > 0 && (
+            {q.questionType !== "pin_on_image" && q.images.length > 0 && (
               <div className="mt-3">
                 <QuestionImages images={q.images} maxHeightClass="max-h-56" />
               </div>
             )}
             <div className="mt-4">
-              <ResultsBarChart
-                options={q.options}
-                totalVotes={q.totalVotes}
-                selectedOptionId={q.participantSelectedOptionId}
+              <QuestionResults
+                question={q}
+                answersBase={`/api/polls/public/${publicCode}/answers?`}
+                myAnswer={q.participantAnswer}
                 correctOptionId={q.correctOptionId}
               />
             </div>
+            {q.participantAnswer && (q.questionType === "open" || q.questionType === "ranking") && (
+              <AnswerSummary questionType={q.questionType} answer={q.participantAnswer} options={q.options} className="mt-4" />
+            )}
             {q.link && <QuestionLink link={q.link} className="mt-3" />}
           </section>
         ))}
+      </div>
+
+      <div className="mt-8">
+        <ShareButtons url={`${window.location.origin}/${publicCode}`} text={data.title ? `Výsledky: ${data.title}` : "Výsledky hlasování"} compact />
       </div>
 
       <div className="mt-12">

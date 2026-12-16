@@ -1,6 +1,11 @@
 import "server-only";
 import { SITE_URL } from "../../app/config/site.ts";
+import { toCsv, type CsvCell } from "../csv.ts";
 import { LIMITS } from "../polls/limits.ts";
+import { countLabel, formatNumber, plural, QUESTION_TYPE_LABEL } from "../polls/question-types/catalog.ts";
+import { questionCsvRows, type CsvQuestion, type ExportAnswer } from "../polls/question-types/csv.ts";
+import { percentOf } from "../polls/question-types/results.ts";
+import type { QuestionResults, QuestionSettings, QuestionType } from "../polls/types.ts";
 import { button, emailLayout, emailStyles, escapeHtml } from "./layout.ts";
 
 export type ResultsEmailQuestion = {
@@ -9,7 +14,22 @@ export type ResultsEmailQuestion = {
   totalVotes: number;
   /** Nepovinná správná odpověď — u ní ✓ v e-mailu a „ano“ v CSV. */
   correctOptionId?: number | null;
+  /** Bez typu = jedna možnost. */
+  questionType?: QuestionType;
+  settings?: QuestionSettings | null;
+  results?: QuestionResults;
+  /** Jednotlivé odpovědi (otevřené, body v obrázku) do CSV. */
+  answers?: ExportAnswer[];
 };
+
+function toCsvQuestion(question: ResultsEmailQuestion): CsvQuestion {
+  return {
+    ...question,
+    questionType: question.questionType ?? "single",
+    settings: question.settings ?? null,
+    results: question.results ?? { type: "single", selections: question.totalVotes },
+  };
+}
 
 function isCorrect(question: ResultsEmailQuestion, option: ResultsEmailQuestion["options"][number]): boolean {
   return question.correctOptionId != null && option.id === question.correctOptionId;
@@ -29,23 +49,11 @@ export type ResponsesCsvRow = { questionPosition: number; questionText: string; 
 
 /** Celá procenta; součet nemusí dát přesně 100 (zaokrouhlení), stejně jako na webu. */
 export function percent(votes: number, total: number): number {
-  return total > 0 ? Math.round((votes / total) * 100) : 0;
+  return percentOf(votes, total);
 }
 
 export function formatDate(date: Date): string {
   return new Intl.DateTimeFormat("cs-CZ", { day: "numeric", month: "numeric", year: "numeric", timeZone: "Europe/Prague" }).format(date);
-}
-
-function csvCell(value: string | number): string {
-  const text = String(value);
-  // Středník kvůli českému Excelu; buňky začínající =+-@ neutralizovat (CSV injection).
-  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
-  return /[";\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
-function toCsv(rows: (string | number)[][]): string {
-  // BOM, aby Excel poznal UTF-8 (diakritika).
-  return "\uFEFF" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n") + "\r\n";
 }
 
 /** Individuální odpovědi (jen moderátor jmenovitého hlasování). Číslo otázky = pořadí mezi spuštěnými. */
@@ -62,7 +70,24 @@ export function buildResponsesCsv(responses: ResponsesCsvRow[]): string {
   ]);
 }
 
-export function buildResultsCsv(input: ResultsEmailInput): string {
+/**
+ * Souhrnné CSV. Samé otázky s jednou možností = původní jedna tabulka
+ * (beze změny formátu). Jakmile hlasování obsahuje jiný typ, má každá
+ * otázka vlastní oddíl se sloupci podle typu, oddělený prázdným řádkem.
+ */
+export function buildResultsCsv(input: Pick<ResultsEmailInput, "questions">): string {
+  if (input.questions.some((question) => (question.questionType ?? "single") !== "single")) {
+    return toCsv(
+      input.questions.flatMap((raw, index) => {
+        const question = toCsvQuestion(raw);
+        return [
+          ...(index > 0 ? [[]] : []),
+          [`${index + 1}. ${question.text}`, QUESTION_TYPE_LABEL[question.questionType]],
+          ...questionCsvRows(question),
+        ] as CsvCell[][];
+      })
+    );
+  }
   const rows: (string | number)[][] = [["Otázka", "Odpověď", "Hlasy", "Procenta", "Správná"]];
   input.questions.forEach((question, index) => {
     for (const option of question.options) {
@@ -84,6 +109,51 @@ function votesWord(count: number) {
   return "hlasů";
 }
 
+function typedText(question: ResultsEmailQuestion, index: number): string[] {
+  const { rows, note } = emailRows(toCsvQuestion(question));
+  return [`${index + 1}. ${question.text}`, ...rows.map((row) => `   ${row.label}: ${row.count}`), `   ${note}`, ""];
+}
+
+type EmailRow = { label: string; count: string; percent: number; correct?: boolean };
+
+/** Řádky výsledku jedné otázky pro e-mail (HTML i text) podle typu. */
+function emailRows(question: CsvQuestion): { rows: EmailRow[]; note: string } {
+  const { results, totalVotes } = question;
+  const total = `Celkem ${countLabel(question.questionType, totalVotes)}`;
+  switch (results.type) {
+    case "ranking": {
+      const max = Math.max(1, totalVotes * (results.rows.length - 1));
+      return {
+        rows: results.rows.map((row) => ({
+          label: `${row.rank}. ${row.text}`,
+          count: `${row.points} ${plural(row.points, "bod", "body", "bodů")}${row.averagePlace === null ? "" : `, průměrně ${formatNumber(row.averagePlace)}. místo`}`,
+          percent: Math.round((row.points / max) * 100),
+        })),
+        note: `${total} · body metodou Borda`,
+      };
+    }
+    case "rating":
+    case "scale":
+      return {
+        rows: results.distribution.map((row) => ({
+          label: results.type === "rating" ? "★".repeat(row.value) : String(row.value),
+          count: `${percent(row.count, totalVotes)} % (${row.count})`,
+          percent: percent(row.count, totalVotes),
+        })),
+        note: results.average === null ? total : `${total} · průměr ${formatNumber(results.average)} · medián ${formatNumber(results.median ?? 0)}`,
+      };
+    case "open":
+      return { rows: [], note: `${total} · úplné znění odpovědí je v přiložené tabulce` };
+    case "pin_on_image":
+      return { rows: [], note: `${total} · označených bodů: ${results.totalPoints} · souřadnice jsou v přiložené tabulce` };
+    default:
+      return {
+        rows: question.options.map((option) => ({ label: option.text, count: `${percent(option.votes, totalVotes)} % (${option.votes})`, percent: percent(option.votes, totalVotes) })),
+        note: results.type === "multiple" ? `${total} · vybraných odpovědí: ${results.selections} · součet procent může přesáhnout 100 %` : total,
+      };
+  }
+}
+
 export function buildResultsEmail(input: ResultsEmailInput) {
   const { MUTED, BRAND, LAVENDER, LINE } = emailStyles;
   const title = input.title?.trim() || "Hlasování";
@@ -93,6 +163,19 @@ export function buildResultsEmail(input: ResultsEmailInput) {
 
   const questionsHtml = input.questions
     .map((question, index) => {
+      if ((question.questionType ?? "single") !== "single") {
+        const typed = emailRows(toCsvQuestion(question));
+        const typedRows = typed.rows
+          .map(
+            (row) => `<tr><td style="padding:6px 0 2px;font-size:15px">${escapeHtml(row.label)}</td><td align="right" style="padding:6px 0 2px;font-size:15px"><strong>${escapeHtml(row.count)}</strong></td></tr>
+<tr><td colspan="2" style="padding:0 0 4px"><div style="background:${LAVENDER};border-radius:6px;height:8px"><div style="background:${BRAND};border-radius:6px;height:8px;width:${row.percent}%"></div></div></td></tr>`
+          )
+          .join("");
+        return `<div style="margin:0 0 20px;padding:16px;border:1px solid ${LINE};border-radius:14px">
+<p style="margin:0 0 8px;font-size:16px;font-weight:700">${index + 1}. ${escapeHtml(question.text)}</p>
+${typedRows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${typedRows}</table>` : ""}
+<p style="margin:8px 0 0;font-size:13px;color:${MUTED}">${escapeHtml(typed.note)}</p></div>`;
+      }
       const rows = question.options
         .map((option) => {
           const pct = percent(option.votes, question.totalVotes);
@@ -123,7 +206,7 @@ ${questionsHtml || `<p style="font-size:15px">Žádná otázka nebyla spuštěna
     `Výsledky: ${title}`,
     `${date} · kód ${input.publicCode} · účastníků: ${input.uniqueParticipants}`,
     "",
-    ...input.questions.flatMap((question, index) => [
+    ...input.questions.flatMap((question, index) => (question.questionType ?? "single") !== "single" ? typedText(question, index) : [
       `${index + 1}. ${question.text}`,
       ...question.options.map(
         (option) =>

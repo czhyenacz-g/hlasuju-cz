@@ -5,13 +5,17 @@ import { options, participants, polls, questions, votes } from "../../db/schema.
 import { closeIfPastDeadline } from "./end-poll.ts";
 import { extendedExpiresAt } from "./expiry.ts";
 import { LIMITS } from "./limits.ts";
+import { parseAnswer, toAnswerColumns } from "./question-types/answers.ts";
+import type { QuestionType } from "./types.ts";
 
 export type CastVoteResult =
   | { ok: true }
   | {
       ok: false;
       reason: "poll_not_found" | "poll_closed" | "question_not_active" | "option_not_found" | "invalid_participant" | "name_required";
-    };
+    }
+  /** Odpověď neodpovídá typu nebo nastavení otázky; `message` je pro účastníka. */
+  | { ok: false; reason: "invalid_answer"; message: string };
 
 const MAX_PARTICIPANT_ID_LENGTH = 64;
 
@@ -25,11 +29,14 @@ const MAX_PARTICIPANT_ID_LENGTH = 64;
  * stavu "active" — hlasování na starou/budoucí otázku se odmítne
  * (chrání i proti hlasům poslaným po "Ukončit otázku" a po ukončení
  * celého hlasování).
+ *
+ * `answer` je syrová odpověď z požadavku; tvar i rozsah podle typu otázky
+ * ověřuje parseAnswer (question-types/answers.ts).
  */
 export async function castVote(
   publicCode: string,
   questionId: number,
-  optionId: number,
+  answer: unknown,
   participantId: string
 ): Promise<CastVoteResult> {
   if (
@@ -61,45 +68,49 @@ export async function castVote(
   if (await closeIfPastDeadline(poll)) return { ok: false, reason: "poll_closed" };
   if (poll.activeQuestionId !== questionId) return { ok: false, reason: "question_not_active" };
 
-  const [option] = await db
-    .select({ id: options.id })
-    .from(options)
-    .innerJoin(questions, eq(options.questionId, questions.id))
-    .where(and(eq(options.id, optionId), eq(options.questionId, questionId), eq(questions.pollId, poll.id), eq(questions.kind, "question")))
-    .limit(1);
-
-  if (!option) return { ok: false, reason: "option_not_found" };
-
-  // Jmenovité hlasování: hlas jen od účastníka, který už zadal jméno.
-  if (poll.requireParticipantName) {
-    const [registered] = await db
-      .select({ id: participants.id })
-      .from(participants)
-      .where(and(eq(participants.pollId, poll.id), eq(participants.participantId, participantId)))
-      .limit(1);
-    if (!registered) return { ok: false, reason: "name_required" };
-  }
-
   // Rozhodující je stav otázky v okamžiku zápisu, ne při čtení výš: zápis
   // hlasu drží sdílený zámek řádku otázky (FOR SHARE), takže uzavření
   // otázky (navigace „Další“, „Ukončit otázku“) na něj počká, nebo naopak
   // hlas uvidí už uzavřenou otázku a odmítne se. Opožděná odpověď po
-  // uzavření se tak nikdy nezapíše. U veřejné ankety (stav otázky se
-  // nemění, editor tam zamyká odpovědi) stačí obyčejná kontrola.
+  // uzavření se tak nikdy nezapíše. Tentýž zámek drží i editor veřejné
+  // ankety (FOR UPDATE, update-poll-content.ts), takže se odpověď vždy
+  // ověřuje proti typu a možnostem, které platí i při zápisu.
   try {
-    const accepted = await db.transaction(async (tx) => {
-      const statusQuery = tx
-        .select({ id: questions.id })
+    const result = await db.transaction(async (tx): Promise<CastVoteResult> => {
+      const [question] = await tx
+        .select({ status: questions.status, questionType: questions.questionType, settings: questions.settings, imageUrl: questions.imageUrl })
         .from(questions)
-        .where(and(eq(questions.id, questionId), eq(questions.status, "active")))
-        .limit(1);
-      const [open] = poll.mode === "live" ? await statusQuery.for("share") : await statusQuery;
-      if (!open) return "closed" as const;
+        .where(and(eq(questions.id, questionId), eq(questions.pollId, poll.id), eq(questions.kind, "question")))
+        .limit(1)
+        .for("share");
+      if (!question) return { ok: false, reason: "option_not_found" };
+
+      const questionType = question.questionType as QuestionType;
+      const questionOptions = await tx.select({ id: options.id }).from(options).where(eq(options.questionId, questionId));
+      const parsed = parseAnswer({ questionType, settings: question.settings, options: questionOptions }, answer);
+      if (!parsed.ok) return questionType === "single" ? { ok: false, reason: "option_not_found" } : { ok: false, reason: "invalid_answer", message: parsed.error };
+      // Bod v obrázku bez obrázku (nahrání se nepovedlo) by neměl k čemu patřit.
+      if (questionType === "pin_on_image" && !question.imageUrl) return { ok: false, reason: "invalid_answer", message: "U otázky chybí obrázek." };
+
+      // Jmenovité hlasování: hlas jen od účastníka, který už zadal jméno.
+      if (poll.requireParticipantName) {
+        const [registered] = await tx
+          .select({ id: participants.id })
+          .from(participants)
+          .where(and(eq(participants.pollId, poll.id), eq(participants.participantId, participantId)))
+          .limit(1);
+        if (!registered) return { ok: false, reason: "name_required" };
+      }
+
+      if (question.status !== "active") return { ok: false, reason: "question_not_active" };
       // Už hlasoval(a) u téhle otázky — bereme jako úspěch (idempotentní).
-      await tx.insert(votes).values({ questionId, optionId, participantId }).onConflictDoNothing({ target: [votes.questionId, votes.participantId] });
-      return "ok" as const;
+      await tx
+        .insert(votes)
+        .values({ questionId, participantId, ...toAnswerColumns(parsed.answer) })
+        .onConflictDoNothing({ target: [votes.questionId, votes.participantId] });
+      return { ok: true };
     });
-    if (accepted === "closed") return { ok: false, reason: "question_not_active" };
+    if (!result.ok) return result;
   } catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? (error as { code?: string }).code : undefined;
     // 23503: odpověď mezitím odstranila editace veřejné ankety (před prvním hlasem).

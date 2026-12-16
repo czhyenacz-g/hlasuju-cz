@@ -511,7 +511,7 @@ describe("znovu od začátku (vynulování)", () => {
     assert.deepEqual(after.map((s) => s.id), slides.map((s) => s.id));
     assert.equal(after[6].leaderboard?.entries.length, 0);
     // Účastník musí zadat jméno znovu, jeho staré hlasy zmizely.
-    assert.deepEqual((await participantState(code, "anna")).body, { name: null, votes: {} });
+    assert.deepEqual((await participantState(code, "anna")).body, { name: null, votes: {}, answers: {} });
     const pub = await getPublic(code);
     assert.equal(pub.body.activeQuestion, null);
     assert.equal(pub.body.closedQuestion, null);

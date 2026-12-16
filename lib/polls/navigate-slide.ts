@@ -42,7 +42,7 @@ export async function navigateSlide(moderatorToken: string, fromSlideId: number 
     if (poll.mode !== "live") return { ok: false, reason: "not_live" };
 
     const [target] = await tx
-      .select({ id: questions.id, kind: questions.kind, status: questions.status, position: questions.position })
+      .select({ id: questions.id, kind: questions.kind, status: questions.status, position: questions.position, questionType: questions.questionType, imageUrl: questions.imageUrl })
       .from(questions)
       .where(and(eq(questions.id, toSlideId), eq(questions.pollId, poll.id)))
       .limit(1);
@@ -72,7 +72,10 @@ export async function navigateSlide(moderatorToken: string, fromSlideId: number 
 
     // Počítadlo času: každé zobrazení slajdu počítá znovu od nuly. Už
     // uzavřená otázka se nepočítá (je zamčená, čas by neměl smysl).
-    const opens = target.kind === "question" && target.status === "prepared";
+    // „Bod v obrázku“ bez obrázku se promítne, ale neotevře — nezdrží prezentaci
+    // a po doplnění obrázku půjde otázka spustit (zůstává „připraveno“).
+    const missingImage = target.questionType === "pin_on_image" && !target.imageUrl;
+    const opens = target.kind === "question" && target.status === "prepared" && !missingImage;
     const counts = opens || target.kind !== "question";
     await tx
       .update(questions)

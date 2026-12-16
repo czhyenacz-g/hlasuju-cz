@@ -74,7 +74,7 @@ describe("A2 — rate limiting a limity požadavků", () => {
     assert.equal(huge.status, 413);
 
     const hugeVote = await voteRoute.POST(
-      jsonRequest("/x", "POST", { questionId: 1, optionId: 1, participantId: "x".repeat(10_000) }),
+      jsonRequest("/x", "POST", { questionId: 1, optionId: 1, participantId: "x".repeat(20_000) }),
       routeParams({ publicCode: "123456" })
     );
     assert.equal(hugeVote.status, 413);

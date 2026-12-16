@@ -64,6 +64,8 @@ export async function duplicatePoll(moderatorToken: string): Promise<DuplicatePo
       body: slide.body,
       points: slide.points,
       speedBonus: slide.speedBonus,
+      questionType: slide.questionType as CreatePollQuestionInput["questionType"],
+      settings: slide.settings,
       showTimer: slide.showTimer,
       textCenter: slide.textCenter,
       options: slideOptions.map((option) => ({ text: option.text })),

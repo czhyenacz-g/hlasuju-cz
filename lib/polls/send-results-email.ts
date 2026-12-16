@@ -5,6 +5,7 @@ import { polls } from "../../db/schema.ts";
 import { isEmailConfigured, sendEmail } from "../email/send-email.ts";
 import { buildResultsEmail } from "../email/send-results-email.ts";
 import { getModeratorPoll } from "./get-moderator-poll.ts";
+import { loadExportQuestions } from "./export-results.ts";
 import { getPollResponses } from "./get-question-responses.ts";
 
 /** Kolikrát a jak často smí moderátor poslat výsledky (vždy jen na svou uloženou adresu). */
@@ -90,7 +91,7 @@ export async function sendResultsEmail(moderatorToken: string, now: Date = new D
         publicCode: poll.publicCode,
         createdAt: poll.createdAt,
         uniqueParticipants: view.uniqueParticipants,
-        questions: view.questions.filter((question) => question.status !== "prepared"),
+        questions: await loadExportQuestions(poll.id, view),
         // Jména jen u jmenovitého hlasování a jen na adresu moderátora.
         responses: poll.requireParticipantName ? await getPollResponses(poll.id) : undefined,
       }),

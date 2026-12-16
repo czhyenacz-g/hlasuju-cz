@@ -20,6 +20,16 @@ export const LIMITS = {
   // Anketa pro web (režim self_service): jednoduchá, 2–5 odpovědí.
   MAX_SELF_SERVICE_OPTIONS: 5,
   MAX_QUESTION_LENGTH: 300,
+
+  // Typy otázek (lib/polls/question-types/).
+  MAX_OPEN_ANSWER_LENGTH: 2000,
+  DEFAULT_OPEN_ANSWER_LENGTH: 500,
+  MAX_RATING: 5,
+  MAX_SCALE: 10,
+  MAX_SCALE_LABEL_LENGTH: 60,
+  MAX_PIN_POINTS: 10,
+  OPEN_ANSWERS_PAGE_SIZE: 50,
+  MAX_ANSWER_SEARCH_LENGTH: 100,
   MAX_OPTION_LENGTH: 150,
   MAX_EMAIL_LENGTH: 320,
   POLL_TTL_DAYS: 30,
@@ -50,4 +60,6 @@ export const LIMITS = {
   MAX_CREATE_BODY_BYTES: 256 * 1024,
   MAX_CONTENT_BODY_BYTES: 256 * 1024,
   MAX_SMALL_BODY_BYTES: 4 * 1024,
+  // Hlas s otevřenou odpovědí (2000 znaků, v JSON až 6 bajtů na znak).
+  MAX_VOTE_BODY_BYTES: 16 * 1024,
 } as const;

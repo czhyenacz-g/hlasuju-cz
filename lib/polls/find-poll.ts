@@ -56,6 +56,7 @@ export type SharePreview = {
   publicCode: string;
   title: string | null;
   question: string;
+  questionType: string;
   options: string[];
   version: number;
   closed: boolean;
@@ -76,6 +77,7 @@ export async function getSharePreview(publicCode: string): Promise<SharePreview 
       version: polls.version,
       questionId: questions.id,
       question: questions.text,
+      questionType: questions.questionType,
     })
     .from(polls)
     .innerJoin(questions, eq(questions.pollId, polls.id))
@@ -91,8 +93,21 @@ export async function getSharePreview(publicCode: string): Promise<SharePreview 
     publicCode,
     title: row.title,
     question: row.question,
+    questionType: row.questionType,
     options: optionRows.map((option) => option.text),
     version: row.version,
     closed: row.status === "closed",
   };
+}
+
+/** Adresa obrázku otázky „Bod v obrázku“ — jen vlastní hlasování moderátora. */
+export async function getQuestionImageUrl(moderatorToken: string, questionId: number): Promise<string | null> {
+  if (!isModeratorTokenFormat(moderatorToken)) return null;
+  const [row] = await getDb()
+    .select({ imageUrl: questions.imageUrl })
+    .from(questions)
+    .innerJoin(polls, eq(questions.pollId, polls.id))
+    .where(and(eq(polls.moderatorToken, moderatorToken), gt(polls.expiresAt, new Date()), eq(questions.id, questionId), eq(questions.questionType, "pin_on_image")))
+    .limit(1);
+  return row?.imageUrl ?? null;
 }

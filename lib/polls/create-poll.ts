@@ -60,6 +60,8 @@ export async function createPoll(input: CreatePollInput): Promise<CreatePollResu
               body: question.body ?? null,
               points: question.points ?? 1,
               speedBonus: question.speedBonus ?? false,
+              questionType: question.questionType ?? "single",
+              settings: question.settings ?? null,
               showTimer: question.showTimer ?? (question.kind ?? "question") === "question",
               textCenter: question.textCenter ?? false,
               position: index,

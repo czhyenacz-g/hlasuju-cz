@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { QuestionImages } from "../../../components/QuestionImage.tsx";
-import ResultsBarChart, { votesLabel } from "../../../components/ResultsBarChart.tsx";
+import QuestionResults from "../../../components/question-types/QuestionResults.tsx";
 import ShareButtons from "../../../components/ShareButtons.tsx";
 import { formatClosingDay } from "../../../lib/polls/closing-date.ts";
 import { EMBED_DEFAULT_HEIGHT, embedCode, embedIframe, readHeightMessage } from "../../../lib/polls/embed.ts";
 import { browserStorage, rememberMyPoll } from "../../../lib/polls/my-polls.ts";
+import { countLabel } from "../../../lib/polls/question-types/catalog.ts";
 import type { ModeratorPollView } from "../../../lib/polls/types.ts";
 
 // Správa veřejné ankety (režim self_service), dokud běží: výsledky,
@@ -163,19 +164,25 @@ export default function SelfServiceConsole({
               </Link>
             )}
           </div>
-          {question.images.length > 0 && (
+          {(question.questionType !== "pin_on_image" || question.totalVotes === 0) && question.images.length > 0 && (
             <div className="mt-3">
               <QuestionImages images={question.images} maxHeightClass="max-h-56" />
             </div>
           )}
           <div className="mt-4">
-            <ResultsBarChart options={question.options} totalVotes={question.totalVotes} correctOptionId={question.correctOptionId} />
+            <QuestionResults question={question} answersBase={`/api/polls/moderator/${moderatorToken}/answers?`} imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`} correctOptionId={question.correctOptionId} />
           </div>
           <p className="mt-2 text-sm text-gray-500">
-            {question.totalVotes} {votesLabel(question.totalVotes)} · výsledky se obnovují samy
+            {countLabel(question.questionType, question.totalVotes)} · výsledky se obnovují samy
             {question.correctOptionId !== null && " · správnou odpověď uvidí hlasující až po ukončení ankety"}
           </p>
           {question.totalVotes > 0 && <p className="mt-1 text-xs text-gray-500">Po prvním hlasu už otázku ani odpovědi nejde měnit.</p>}
+          <a
+            href={`/api/polls/moderator/${moderatorToken}/results-csv`}
+            className="mt-4 inline-flex min-h-[44px] items-center rounded-xl border-2 border-gray-200 px-4 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
+          >
+            Stáhnout výsledky (CSV)
+          </a>
         </section>
       )}
 
