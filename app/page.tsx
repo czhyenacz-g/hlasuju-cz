@@ -55,7 +55,7 @@ export default function Home() {
           </section>
         </div>
 
-        <p className="mt-6 text-center">
+        <p className="mt-6 flex flex-wrap items-center justify-center text-center">
           <Link
             href="/ankety"
             className="inline-flex min-h-[44px] items-center rounded-full px-4 text-sm font-semibold text-brand-dark underline-offset-4 hover:bg-white/70 hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20"
@@ -66,6 +66,12 @@ export default function Home() {
             href="/semafor"
             className="inline-flex min-h-[44px] items-center rounded-full px-4 text-sm font-semibold text-brand-dark underline-offset-4 hover:bg-white/70 hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20"
           >
+            <svg viewBox="0 0 12 24" className="mr-2 h-6 w-3 shrink-0" aria-hidden="true">
+              <rect width="12" height="24" rx="4" className="fill-gray-800" />
+              <circle cx="6" cy="5.5" r="2.5" className="fill-red-500" />
+              <circle cx="6" cy="12" r="2.5" className="fill-yellow-400" />
+              <circle cx="6" cy="18.5" r="2.5" className="fill-green-500" />
+            </svg>
             Hlasovací semafor pro přednášky →
           </Link>
         </p>
