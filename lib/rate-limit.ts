@@ -32,6 +32,11 @@ export const RATE_LIMITS = {
   participantStatePerIp: { limit: 600, windowSeconds: 60 },
   // Výpis otevřených odpovědí / bodů účastníkům (celá aula za NATem).
   answersPerIp: { limit: 600, windowSeconds: 60 },
+  // Žádost o semafor posílá e-mail na zadanou adresu — přísné limity,
+  // aby nešlo zahlcovat cizí schránku.
+  semaphorePerIp: { limit: 5, windowSeconds: 10 * 60 },
+  semaphorePerIpDaily: { limit: 30, windowSeconds: 24 * 60 * 60 },
+  semaphorePerEmailDaily: { limit: 3, windowSeconds: 24 * 60 * 60 },
 } as const;
 
 /** IP ani participantId neukládáme v čitelné podobě, jen zkrácený hash. */

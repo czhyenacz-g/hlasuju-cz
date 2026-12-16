@@ -9,7 +9,7 @@ export type UpdateValidationResult = { ok: true; value: UpdatePollInput } | { ok
 
 // Jednoduchý e-mail sanity-check — NENÍ to plná RFC validace (netřeba,
 // e-mail se jen posílá přes Resend, žádný účet se z něj nevytváří).
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Řetězec, který už začíná nějakým schématem ("https:", "javascript:", …).
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;

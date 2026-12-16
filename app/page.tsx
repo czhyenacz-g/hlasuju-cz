@@ -62,6 +62,12 @@ export default function Home() {
           >
             Ankety na web – vytvořte a vložte na své stránky →
           </Link>
+          <Link
+            href="/semafor"
+            className="inline-flex min-h-[44px] items-center rounded-full px-4 text-sm font-semibold text-brand-dark underline-offset-4 hover:bg-white/70 hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20"
+          >
+            Hlasovací semafor pro přednášky →
+          </Link>
         </p>
 
         <ul className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm text-gray-600 sm:mt-8">

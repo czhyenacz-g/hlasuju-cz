@@ -59,6 +59,20 @@ Jedna možnost, více možností, otevřená otázka, seřazení preferencí,
 hvězdičky, škála a bod v obrázku. Datový model, pravidla, výpočty
 a exporty popisuje [docs/typy-hlasovani.md](docs/typy-hlasovani.md).
 
+## Hlasovací semafor
+
+`/semafor`: lektor zadá e-mail a dostane odkaz k ovládání a stálý QR kód.
+Posluchači během výkladu klepají Rozumím / Zpomalte / Nerozumím.
+
+- Technicky živé hlasování s jediným slajdem typu `semaphore` a třemi
+  pevnými odpověďmi (`lib/polls/semaphore.ts`), bez vlastních tabulek.
+- Jeden účastník = jedna aktuální reakce; další klepnutí ji přepíše.
+  Počítají se jen reakce mladší 60 s.
+- Jeden e-mail = jeden semafor. Odkaz odchází jen e-mailem, odpověď webu
+  neprozradí, jestli semafor už existoval.
+- „Spustit“ smaže reakce minulého běhu a prodlouží platnost na rok.
+- Bez nastaveného Resend (`RESEND_API_KEY`) nejde semafor vytvořit (503).
+
 ## Ankety pro web (veřejné ankety a widget)
 
 Druhý režim hlasování (`polls.mode = "self_service"`, výchozí a všechna

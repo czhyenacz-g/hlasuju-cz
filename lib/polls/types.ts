@@ -178,6 +178,8 @@ export type PublicPollView = {
    * vyhodnocení své odpovědi (`closedQuestion`). Obsah slajdu se neposílá.
    */
   slide: { kind: Exclude<SlideKind, "question"> } | null;
+  /** Jen hlasovací semafor: běží? `runId` se mění s každým spuštěním (čisté reakce). */
+  semaphore?: { running: boolean; runId: string | null } | null;
 };
 
 /** Řádek žebříčku. `tied` = sdílené umístění s jiným účastníkem. */

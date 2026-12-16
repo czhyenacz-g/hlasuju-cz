@@ -1,11 +1,10 @@
 import "server-only";
-import { and, eq, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, notExists, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
-import { polls, supportRequests } from "../../db/schema.ts";
+import { polls, questions, supportRequests } from "../../db/schema.ts";
 
 /**
- * Stejná normalizace jako u semaforu (lib/polls/semaphore.ts na větvi
- * semafor): ořez + malá písmena. Uložené `polls.email` je jen oříznuté
+ * Společná normalizace i pro semafor (semaphore.ts): ořez + malá písmena. Uložené `polls.email` je jen oříznuté
  * (validate.ts), proto se v SQL porovnává `lower(trim(email))`.
  */
 export function normalizeEmail(email: string): string {
@@ -32,7 +31,14 @@ export async function claimSupportRequest(rawEmail: string, publicCode: string):
   const previous = await db
     .select({ id: polls.id })
     .from(polls)
-    .where(and(sql`lower(trim(${polls.email})) = ${email}`, ne(polls.publicCode, publicCode)))
+    .where(
+      and(
+        sql`lower(trim(${polls.email})) = ${email}`,
+        ne(polls.publicCode, publicCode),
+        // Hlasovací semafor není prezentace — sám o sobě žádost nespustí.
+        notExists(db.select({ id: questions.id }).from(questions).where(and(eq(questions.pollId, polls.id), eq(questions.kind, "semaphore"))))
+      )
+    )
     .limit(1);
   if (previous.length === 0) return false;
 

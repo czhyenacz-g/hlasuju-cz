@@ -41,6 +41,7 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
   let activeQuestion: PublicPollView["activeQuestion"] = null;
   let closedQuestion: PublicPollView["closedQuestion"] = null;
   let slide: PublicPollView["slide"] = null;
+  let semaphore: PublicPollView["semaphore"] = null;
 
   if (poll.activeQuestionId && poll.status === "active") {
     let question: Awaited<ReturnType<typeof selectQuestion>>[number] | undefined = (await selectQuestion(poll.id, poll.activeQuestionId))[0];
@@ -48,7 +49,11 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
     // Promítá se slajd, který není otázkou: účastníkům jen jeho typ (obsah
     // slajdu se na mobily neposílá). U výsledků otázky navíc vyhodnocení
     // té otázky — ale jen když už je uzavřená (správná odpověď nikdy dřív).
-    if (question && question.kind !== "question") {
+    // Hlasovací semafor: tři reakce, dokud běží (bez e-mailu lektora, bez počtů).
+    if (question?.kind === "semaphore") {
+      semaphore = { running: question.status === "active", runId: question.timerStartedAt?.toISOString() ?? null };
+      if (!semaphore.running) question = undefined;
+    } else if (question && question.kind !== "question") {
       slide = { kind: question.kind as NonNullable<PublicPollView["slide"]>["kind"] };
       question = question.kind === "results" && question.resultsQuestionId ? (await selectQuestion(poll.id, question.resultsQuestionId))[0] : undefined;
       if (question?.status !== "ended" || question.kind !== "question") question = undefined;
@@ -96,6 +101,7 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
     activeQuestion,
     closedQuestion,
     slide,
+    ...(semaphore ? { semaphore } : {}),
   };
 }
 
@@ -109,6 +115,7 @@ function selectQuestion(pollId: number, questionId: number) {
       resultsQuestionId: questions.resultsQuestionId,
       correctOptionId: questions.correctOptionId,
       ...questionTypeColumns,
+      timerStartedAt: questions.timerStartedAt,
       ...questionMediaColumns,
     })
     .from(questions)

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { options, participants, polls, questions, votes } from "../../db/schema.ts";
 import { closeIfPastDeadline } from "./end-poll.ts";
@@ -78,9 +78,9 @@ export async function castVote(
   try {
     const result = await db.transaction(async (tx): Promise<CastVoteResult> => {
       const [question] = await tx
-        .select({ status: questions.status, questionType: questions.questionType, settings: questions.settings, imageUrl: questions.imageUrl })
+        .select({ kind: questions.kind, status: questions.status, questionType: questions.questionType, settings: questions.settings, imageUrl: questions.imageUrl })
         .from(questions)
-        .where(and(eq(questions.id, questionId), eq(questions.pollId, poll.id), eq(questions.kind, "question")))
+        .where(and(eq(questions.id, questionId), eq(questions.pollId, poll.id), inArray(questions.kind, ["question", "semaphore"])))
         .limit(1)
         .for("share");
       if (!question) return { ok: false, reason: "option_not_found" };
@@ -103,6 +103,16 @@ export async function castVote(
       }
 
       if (question.status !== "active") return { ok: false, reason: "question_not_active" };
+      if (question.kind === "semaphore") {
+        // Semafor: jeden aktuální stav na účastníka — další klepnutí ho
+        // změní a obnoví čas platnosti (lib/polls/semaphore.ts).
+        const columns = toAnswerColumns(parsed.answer);
+        await tx
+          .insert(votes)
+          .values({ questionId, participantId, ...columns })
+          .onConflictDoUpdate({ target: [votes.questionId, votes.participantId], set: { ...columns, createdAt: sql`now()` } });
+        return { ok: true };
+      }
       // Už hlasoval(a) u téhle otázky — bereme jako úspěch (idempotentní).
       await tx
         .insert(votes)

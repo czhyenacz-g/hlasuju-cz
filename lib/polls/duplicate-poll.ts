@@ -38,6 +38,9 @@ export async function duplicatePoll(moderatorToken: string): Promise<DuplicatePo
     .limit(1);
   if (!poll) return { ok: false, reason: "poll_not_found" };
   if (poll.mode !== "live") return { ok: false, reason: "not_live" };
+  // Hlasovací semafor má jediný stálý QR — kopie by vytvořila druhý.
+  const [semaphore] = await db.select({ id: questions.id }).from(questions).where(and(eq(questions.pollId, poll.id), eq(questions.kind, "semaphore"))).limit(1);
+  if (semaphore) return { ok: false, reason: "not_live" };
 
   const slides = await db.select().from(questions).where(eq(questions.pollId, poll.id)).orderBy(questions.position);
   const optionRows = slides.length

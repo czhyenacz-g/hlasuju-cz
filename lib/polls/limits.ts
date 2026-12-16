@@ -33,6 +33,11 @@ export const LIMITS = {
   MAX_OPTION_LENGTH: 150,
   MAX_EMAIL_LENGTH: 320,
   POLL_TTL_DAYS: 30,
+  // Hlasovací semafor: QR se tiskne do prezentací, proto žije déle a
+  // prodlužuje se každým spuštěním (lib/polls/semaphore.ts).
+  SEMAPHORE_TTL_DAYS: 365,
+  // Reakce, kterou účastník neobnoví, po této době přestane platit.
+  SEMAPHORE_REACTION_TTL_SECONDS: 60,
   MAX_PARTICIPANT_NAME_LENGTH: 40,
 
   MAX_LINK_URL_LENGTH: 2000,

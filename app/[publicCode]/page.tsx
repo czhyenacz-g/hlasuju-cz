@@ -3,6 +3,8 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import PollParticipant from "./PollParticipant.tsx";
+import SemaphoreParticipant from "./SemaphoreParticipant.tsx";
+import { isSemaphorePublicCode } from "../../lib/polls/semaphore.ts";
 import PublicPoll from "../../components/PublicPoll.tsx";
 import ShareButtons from "../../components/ShareButtons.tsx";
 import { getSharePreview, pollExistsByPublicCode } from "../../lib/polls/find-poll.ts";
@@ -47,5 +49,6 @@ export default async function ParticipantPage({ params }: Params) {
   // Skutečné HTTP 404 (ne soft-404) pro libovolnou neplatnou / vypršelou
   // adresu — tahle dynamická route jinak chytá každou jednosegmentovou URL.
   if (!(await pollExistsByPublicCode(publicCode))) notFound();
+  if (await isSemaphorePublicCode(publicCode)) return <SemaphoreParticipant publicCode={publicCode} />;
   return <PollParticipant publicCode={publicCode} />;
 }

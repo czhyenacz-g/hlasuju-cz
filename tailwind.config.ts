@@ -5,6 +5,8 @@ export default {
     "./pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
+    // Třídy jsou i v lib (barvy semaforu, štítky slajdů) — bez toho chybí v CSS.
+    "./lib/**/*.{ts,tsx}",
   ],
   future: {
     // `hover:` jen na zařízeních, která hover opravdu mají. Na dotykových

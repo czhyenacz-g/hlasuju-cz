@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { isSemaphoreModeratorToken } from "../../../../lib/polls/semaphore.ts";
 import PollEditor from "../../../vytvorit/PollEditor.tsx";
 import { getEditorContent } from "../../../../lib/polls/get-editor-content.ts";
 import { isModeratorTokenFormat } from "../../../../lib/polls/find-poll.ts";
@@ -21,6 +22,8 @@ export default async function EditPollPage({
   const { moderatorToken } = await params;
   const { nahrani } = await searchParams;
   if (!isModeratorTokenFormat(moderatorToken)) notFound();
+  // Semafor se v editoru neupravuje (jediný pevný slajd).
+  if (await isSemaphoreModeratorToken(moderatorToken)) redirect(`/m/${moderatorToken}`);
 
   const content = await getEditorContent(moderatorToken);
   if (!content) notFound();
