@@ -20,6 +20,8 @@ export function describeSettings(type: QuestionType, settings: QuestionSettings 
       return "Ohodnoťte 1 až 5 hvězdičkami.";
     case "scale":
       return `Vyberte číslo na škále ${s.scaleMin}–${s.scaleMax}.`;
+    case "number":
+      return `Zadejte celé číslo od ${s.numberMin} do ${s.numberMax}.`;
     case "pin_on_image":
       return s.maxPoints === 1 ? "Označte jedno místo v obrázku." : `Označte v obrázku až ${s.maxPoints} ${plural(s.maxPoints, "místo", "místa", "míst")}.`;
   }

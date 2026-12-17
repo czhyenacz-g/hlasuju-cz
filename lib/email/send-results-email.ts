@@ -3,9 +3,10 @@ import { SITE_URL } from "../../app/config/site.ts";
 import { toCsv, type CsvCell } from "../csv.ts";
 import { LIMITS } from "../polls/limits.ts";
 import { countLabel, formatNumber, plural, QUESTION_TYPE_LABEL } from "../polls/question-types/catalog.ts";
-import { questionCsvRows, type CsvQuestion, type ExportAnswer } from "../polls/question-types/csv.ts";
+import { questionCsvRows, scoredOf, type CsvQuestion, type ExportAnswer } from "../polls/question-types/csv.ts";
 import { percentOf } from "../polls/question-types/results.ts";
-import type { QuestionResults, QuestionSettings, QuestionType } from "../polls/types.ts";
+import type { CorrectAnswer, QuestionResults, QuestionSettings, QuestionType } from "../polls/types.ts";
+import { correctOptionIdsOf, describeCorrectAnswer, isScored } from "../polls/question-types/correct.ts";
 import { button, emailLayout, emailStyles, escapeHtml } from "./layout.ts";
 
 export type ResultsEmailQuestion = {
@@ -18,6 +19,8 @@ export type ResultsEmailQuestion = {
   questionType?: QuestionType;
   settings?: QuestionSettings | null;
   results?: QuestionResults;
+  correctAnswer?: CorrectAnswer | null;
+  correctCount?: number | null;
   /** Jednotlivé odpovědi (otevřené, body v obrázku) do CSV. */
   answers?: ExportAnswer[];
 };
@@ -32,7 +35,18 @@ function toCsvQuestion(question: ResultsEmailQuestion): CsvQuestion {
 }
 
 function isCorrect(question: ResultsEmailQuestion, option: ResultsEmailQuestion["options"][number]): boolean {
-  return question.correctOptionId != null && option.id === question.correctOptionId;
+  return option.id !== undefined && correctOptionIdsOf(scoredOf(toCsvQuestion(question))).includes(option.id);
+}
+
+/** „Správná odpověď: … · správně N z M“ (prázdné = otázka bez správné odpovědi). */
+function correctNote(question: ResultsEmailQuestion): string {
+  const csv = toCsvQuestion(question);
+  const scored = scoredOf(csv);
+  if (!isScored(scored)) return "";
+  const text = (id: number) => question.options.find((option) => option.id === id)?.text;
+  const answer = question.questionType === "multiple" || (question.questionType ?? "single") === "single" ? "" : `Správná odpověď: ${describeCorrectAnswer(scored, text)}`;
+  const count = question.correctCount == null ? "" : `správně ${question.correctCount} z ${question.totalVotes}`;
+  return [answer, count].filter(Boolean).join(" · ");
 }
 
 export type ResultsEmailInput = {
@@ -111,7 +125,8 @@ function votesWord(count: number) {
 
 function typedText(question: ResultsEmailQuestion, index: number): string[] {
   const { rows, note } = emailRows(toCsvQuestion(question));
-  return [`${index + 1}. ${question.text}`, ...rows.map((row) => `   ${row.label}: ${row.count}`), `   ${note}`, ""];
+  const correct = correctNote(question);
+  return [`${index + 1}. ${question.text}`, ...rows.map((row) => `   ${row.label}: ${row.count}`), `   ${note}`, ...(correct ? [`   ✓ ${correct}`] : []), ""];
 }
 
 type EmailRow = { label: string; count: string; percent: number; correct?: boolean };
@@ -142,13 +157,20 @@ function emailRows(question: CsvQuestion): { rows: EmailRow[]; note: string } {
         })),
         note: results.average === null ? total : `${total} · průměr ${formatNumber(results.average)} · medián ${formatNumber(results.median ?? 0)}`,
       };
+    case "number":
+      return {
+        rows: results.bins
+          .filter((bin) => bin.count > 0)
+          .map((bin) => ({ label: bin.from === bin.to ? String(bin.from) : `${bin.from}–${bin.to}`, count: `${percent(bin.count, totalVotes)} % (${bin.count})`, percent: percent(bin.count, totalVotes) })),
+        note: results.average === null ? total : `${total} · průměr ${formatNumber(results.average)} · medián ${formatNumber(results.median ?? 0)}`,
+      };
     case "open":
       return { rows: [], note: `${total} · úplné znění odpovědí je v přiložené tabulce` };
     case "pin_on_image":
       return { rows: [], note: `${total} · označených bodů: ${results.totalPoints} · souřadnice jsou v přiložené tabulce` };
     default:
       return {
-        rows: question.options.map((option) => ({ label: option.text, count: `${percent(option.votes, totalVotes)} % (${option.votes})`, percent: percent(option.votes, totalVotes) })),
+        rows: question.options.map((option) => ({ label: `${option.id !== undefined && correctOptionIdsOf(scoredOf(question)).includes(option.id) ? "✓ " : ""}${option.text}`, count: `${percent(option.votes, totalVotes)} % (${option.votes})`, percent: percent(option.votes, totalVotes) })),
         note: results.type === "multiple" ? `${total} · vybraných odpovědí: ${results.selections} · součet procent může přesáhnout 100 %` : total,
       };
   }
@@ -165,6 +187,7 @@ export function buildResultsEmail(input: ResultsEmailInput) {
     .map((question, index) => {
       if ((question.questionType ?? "single") !== "single") {
         const typed = emailRows(toCsvQuestion(question));
+        const typedCorrect = correctNote(question);
         const typedRows = typed.rows
           .map(
             (row) => `<tr><td style="padding:6px 0 2px;font-size:15px">${escapeHtml(row.label)}</td><td align="right" style="padding:6px 0 2px;font-size:15px"><strong>${escapeHtml(row.count)}</strong></td></tr>
@@ -174,7 +197,7 @@ export function buildResultsEmail(input: ResultsEmailInput) {
         return `<div style="margin:0 0 20px;padding:16px;border:1px solid ${LINE};border-radius:14px">
 <p style="margin:0 0 8px;font-size:16px;font-weight:700">${index + 1}. ${escapeHtml(question.text)}</p>
 ${typedRows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${typedRows}</table>` : ""}
-<p style="margin:8px 0 0;font-size:13px;color:${MUTED}">${escapeHtml(typed.note)}</p></div>`;
+<p style="margin:8px 0 0;font-size:13px;color:${MUTED}">${escapeHtml(typed.note)}</p>${typedCorrect ? `<p style="margin:4px 0 0;font-size:13px;color:#1f7a4d">✓ ${escapeHtml(typedCorrect)}</p>` : ""}</div>`;
       }
       const rows = question.options
         .map((option) => {
@@ -188,7 +211,7 @@ ${typedRows ? `<table role="presentation" width="100%" cellpadding="0" cellspaci
       return `<div style="margin:0 0 20px;padding:16px;border:1px solid ${LINE};border-radius:14px">
 <p style="margin:0 0 8px;font-size:16px;font-weight:700">${index + 1}. ${escapeHtml(question.text)}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
-<p style="margin:8px 0 0;font-size:13px;color:${MUTED}">Celkem ${question.totalVotes} ${votesWord(question.totalVotes)}</p></div>`;
+<p style="margin:8px 0 0;font-size:13px;color:${MUTED}">Celkem ${question.totalVotes} ${votesWord(question.totalVotes)}</p>${correctNote(question) ? `<p style="margin:4px 0 0;font-size:13px;color:#1f7a4d">✓ ${escapeHtml(correctNote(question))}</p>` : ""}</div>`;
     })
     .join("");
 
@@ -213,6 +236,7 @@ ${questionsHtml || `<p style="font-size:15px">Žádná otázka nebyla spuštěna
           `   ${isCorrect(question, option) ? "✓ " : ""}${option.text}: ${percent(option.votes, question.totalVotes)} % (${option.votes} ${votesWord(option.votes)})${isCorrect(question, option) ? " – správná odpověď" : ""}`
       ),
       `   Celkem ${question.totalVotes} ${votesWord(question.totalVotes)}`,
+      ...(correctNote(question) ? [`   ✓ ${correctNote(question)}`] : []),
       "",
     ]),
     `Výsledky na webu: ${resultsUrl}`,

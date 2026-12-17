@@ -74,6 +74,20 @@ function Sample({ type }: { type: QuestionType }) {
           <rect x="69" y="35" width="18" height="3" rx="1.5" className="fill-gray-300" />
         </g>
       );
+    case "number":
+      return (
+        <g>
+          <rect x="10" y="24" width="76" height="4" rx="2" className="fill-gray-300" />
+          <rect x="10" y="24" width="44" height="4" rx="2" className="fill-brand" />
+          <circle cx="54" cy="26" r="6" strokeWidth="2" className="fill-white stroke-brand" />
+          <rect x="40" y="6" width="28" height="12" rx="3" className="fill-brand-light" />
+          <text x="54" y="15" fontSize="8" fontWeight="700" textAnchor="middle" className="fill-brand-dark">
+            55
+          </text>
+          <text x="10" y="42" fontSize="7" className="fill-gray-600">5</text>
+          <text x="86" y="42" fontSize="7" textAnchor="end" className="fill-gray-600">400</text>
+        </g>
+      );
     case "pin_on_image":
       return (
         <g>

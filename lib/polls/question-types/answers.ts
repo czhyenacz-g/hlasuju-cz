@@ -72,6 +72,14 @@ export function parseAnswer(question: AnswerQuestion, raw: unknown): ParseAnswer
       return { ok: true, answer: { value: value as number } };
     }
 
+    case "number": {
+      const value = input.value;
+      if (!Number.isInteger(value) || (value as number) < settings.numberMin || (value as number) > settings.numberMax) {
+        return fail(`Zadejte celé číslo od ${settings.numberMin} do ${settings.numberMax}.`);
+      }
+      return { ok: true, answer: { value: value as number } };
+    }
+
     case "pin_on_image": {
       if (!Array.isArray(input.points) || input.points.length === 0) return fail("Označte místo v obrázku.");
       if (input.points.length > settings.maxPoints) {

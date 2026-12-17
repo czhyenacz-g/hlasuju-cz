@@ -27,7 +27,7 @@ export async function loadQuestionResults(rows: QuestionRow[]): Promise<Map<numb
   const ids = rows.map((row) => row.id);
   const idsOf = (...types: QuestionType[]) => rows.filter((row) => types.includes(row.questionType as QuestionType)).map((row) => row.id);
   const selecting = idsOf("multiple", "ranking");
-  const numeric = idsOf("rating", "scale");
+  const numeric = idsOf("rating", "scale", "number");
   const pins = idsOf("pin_on_image");
 
   const optionRows = await db
@@ -96,4 +96,4 @@ export async function loadQuestionResults(rows: QuestionRow[]): Promise<Map<numb
 }
 
 /** Sloupce typu otázky pro `db.select({...})` — stejné ve všech pohledech. */
-export const questionTypeColumns = { questionType: questions.questionType, settings: questions.settings };
+export const questionTypeColumns = { questionType: questions.questionType, settings: questions.settings, correctAnswer: questions.correctAnswer };

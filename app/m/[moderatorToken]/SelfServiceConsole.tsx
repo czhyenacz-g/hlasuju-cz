@@ -170,11 +170,11 @@ export default function SelfServiceConsole({
             </div>
           )}
           <div className="mt-4">
-            <QuestionResults question={question} answersBase={`/api/polls/moderator/${moderatorToken}/answers?`} imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`} correctOptionId={question.correctOptionId} />
+            <QuestionResults question={question} answersBase={`/api/polls/moderator/${moderatorToken}/answers?`} imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`} correctOptionId={question.correctOptionId} correctAnswer={question.correctAnswer} />
           </div>
           <p className="mt-2 text-sm text-gray-500">
             {countLabel(question.questionType, question.totalVotes)} · výsledky se obnovují samy
-            {question.correctOptionId !== null && " · správnou odpověď uvidí hlasující až po ukončení ankety"}
+            {(question.correctOptionId !== null || question.correctAnswer !== null) && " · správnou odpověď uvidí hlasující až po ukončení ankety"}
           </p>
           {question.totalVotes > 0 && <p className="mt-1 text-xs text-gray-500">Po prvním hlasu už otázku ani odpovědi nejde měnit.</p>}
           <a

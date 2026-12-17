@@ -12,6 +12,7 @@ Každá otázka má typ (`questions.question_type`) a případné nastavení
 | `rating` | Hodnocení hvězdičkami | — (pevně 1–5) | `{ value }` | `answer_value` |
 | `scale` | Hodnoticí škála | `scaleMin` 0/1 (0), `scaleMax` 2–10 (10), `minLabel`, `maxLabel` | `{ value }` | `answer_value` |
 | `pin_on_image` | Bod v obrázku | `maxPoints` 1–10 (1) | `{ points: [{x, y}] }` | `answer_points` |
+| `number` | Číslo z rozmezí | `numberMin` (0), `numberMax` (100), celá čísla do ±1 000 000 000 | `{ value }` | `answer_value` |
 
 Jeden hlas = jeden řádek = jeden účastník u jedné otázky. Unikátní index
 `(question_id, participant_id)` proto brání opakovanému hlasování u všech
@@ -36,7 +37,19 @@ Nový typ = položka v `catalog.ts` a větev v `settings`, `answers`,
 
 - `single`, `multiple` a `ranking` mají 2–10 možností (anketa na web
   nejvýš 5), ostatní typy žádné.
-- Správná odpověď, body a bonus za rychlost jsou jen u `single`.
+- Správná odpověď (`questions.correct_answer`, JSON) jde nastavit u typů
+  `multiple`, `ranking`, `pin_on_image` a `number`. `single` dál používá
+  `correct_option_id`. Body a bonus za rychlost jsou u každé otázky se
+  správnou odpovědí. Hodnotí se jen celá shoda:
+  - `multiple` — `{ optionIndexes }`: vybrané přesně tyto, žádná navíc ani méně;
+  - `ranking` — `{ ranking: true }`: pořadí přesně jako v editoru
+    (účastníci dostanou možnosti zamíchané);
+  - `pin_on_image` — `{ area: {x, y, width, height} }` v souřadnicích 0–1,
+    jen při `maxPoints` 1: bod uvnitř obdélníku včetně okraje;
+  - `number` — `{ min, max }`: číslo v intervalu včetně mezí.
+- Správná odpověď se posílá účastníkům až po uzavření otázky, nikdy
+  během hlasování. Spuštěné otázce ji nejde změnit (409, změnilo by se
+  zpětné vyhodnocení), stačí „Vynulovat“ nebo kopie hlasování.
 - Po první odpovědi (živé hlasování: po spuštění) nejde změnit typ,
   nastavení, možnosti ani obrázek. Hlas se ověřuje pod zámkem řádku otázky,
   takže neprojde proti nastavení, které se mezitím změnilo.
@@ -61,6 +74,8 @@ Nový typ = položka v `catalog.ts` a větev v `settings`, `answers`,
   odhad hustoty (Gaussovo jádro, sigma 3 % delší strany, vztažené
   k nejhustšímu místu) na pevné mřížce, takže vypadá stejně při každé
   velikosti. Nejsou to procenta hlasů.
+- **Číslo z rozmezí:** průměr, medián a rozložení v nejvýš 20 sloupcích
+  stejné šířky; sloupce uvnitř správného intervalu jsou zelené.
 
 ## Kdo co vidí
 

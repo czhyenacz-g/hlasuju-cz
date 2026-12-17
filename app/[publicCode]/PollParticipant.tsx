@@ -11,6 +11,8 @@ import AnswerSummary from "../../components/question-types/AnswerSummary.tsx";
 import QuestionResults from "../../components/question-types/QuestionResults.tsx";
 import ShareButtons from "../../components/ShareButtons.tsx";
 import { countLabel } from "../../lib/polls/question-types/catalog.ts";
+import { correctAreaOf, correctOptionIdsOf, correctRangeOf, evaluateAnswer, isScored } from "../../lib/polls/question-types/correct.ts";
+import { pinStyle } from "../../lib/polls/question-types/pins.ts";
 import { LIMITS } from "../../lib/polls/limits.ts";
 import type { Answer, FinalResultsView, PublicPollView } from "../../lib/polls/types.ts";
 
@@ -211,13 +213,7 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
       >
         <div className="mt-6 text-left">
           <p className="font-semibold text-gray-900">{closedQuestion.text}</p>
-          {closedQuestion.correctOptionId !== null && (
-            <AnswerEvaluation
-              options={closedQuestion.options}
-              correctOptionId={closedQuestion.correctOptionId}
-              myOptionId={optionIdOf(myVotes[String(closedQuestion.id)])}
-            />
-          )}
+          {isScored(closedQuestion) && <AnswerEvaluation question={closedQuestion} myAnswer={myVotes[String(closedQuestion.id)] ?? null} />}
           {closedQuestion.link && <QuestionLink link={closedQuestion.link} className="mt-3" />}
         </div>
       </StateScreen>
@@ -272,46 +268,84 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
   );
 }
 
-function optionIdOf(answer: Answer | undefined): number | null {
-  return answer && "optionId" in answer ? answer.optionId : null;
-}
-
 // Vyhodnocení ukončené otázky se správnou odpovědí (bez počtů hlasů —
 // ty účastník během hlasování neviděl ani dřív). ✓/× + text, ne jen barva.
-function AnswerEvaluation({
-  options,
-  correctOptionId,
-  myOptionId,
-}: {
-  options: { id: number; text: string }[];
-  correctOptionId: number;
-  myOptionId: number | null;
-}) {
+function AnswerEvaluation({ question, myAnswer }: { question: NonNullable<PublicPollView["closedQuestion"]>; myAnswer: Answer | null }) {
+  const scored = { ...question, optionIds: question.options.map((option) => option.id) };
+  const verdict = myAnswer ? evaluateAnswer(scored, myAnswer) : null;
+  const correctIds = correctOptionIdsOf(scored);
+  const mine = myAnswer && "optionId" in myAnswer ? [myAnswer.optionId] : myAnswer && "optionIds" in myAnswer ? myAnswer.optionIds : [];
+  const range = correctRangeOf(question.correctAnswer);
+  const area = correctAreaOf(question.correctAnswer);
+  const image = question.images[0];
   return (
     <>
-      {myOptionId !== null && (
-        <p className={`mt-4 rounded-xl px-4 py-3 font-semibold ${myOptionId === correctOptionId ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>
-          {myOptionId === correctOptionId ? "✓ Odpověděli jste správně." : "× Tentokrát to nevyšlo."}
+      {verdict !== null && (
+        <p className={`mt-4 rounded-xl px-4 py-3 font-semibold ${verdict ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>
+          {verdict ? "✓ Odpověděli jste správně." : "× Tentokrát to nevyšlo."}
         </p>
       )}
-      <ul className="mt-3 flex flex-col gap-2">
-        {options.map((option) => {
-          const correct = option.id === correctOptionId;
-          return (
-            <li
-              key={option.id}
-              className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 ${correct ? "border-2 border-emerald-600 bg-emerald-50" : "border-red-200 bg-red-50/60"}`}
-            >
-              <span aria-hidden="true" className={`font-bold ${correct ? "text-emerald-700" : "text-red-700"}`}>
-                {correct ? "✓" : "×"}
-              </span>
-              <span className={correct ? "font-semibold text-gray-900" : "text-gray-800"}>{option.text}</span>
-              <span className="sr-only">{correct ? "(správná odpověď)" : "(nesprávná odpověď)"}</span>
-              {option.id === myOptionId && <span className="ml-auto text-xs font-semibold text-gray-600">Vaše odpověď</span>}
-            </li>
-          );
-        })}
-      </ul>
+      {(question.questionType === "single" || question.questionType === "multiple") && (
+        <ul className="mt-3 flex flex-col gap-2">
+          {question.options.map((option) => {
+            const correct = correctIds.includes(option.id);
+            return (
+              <li
+                key={option.id}
+                className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 ${correct ? "border-2 border-emerald-600 bg-emerald-50" : "border-red-200 bg-red-50/60"}`}
+              >
+                <span aria-hidden="true" className={`font-bold ${correct ? "text-emerald-700" : "text-red-700"}`}>
+                  {correct ? "✓" : "×"}
+                </span>
+                <span className={correct ? "font-semibold text-gray-900" : "text-gray-800"}>{option.text}</span>
+                <span className="sr-only">{correct ? "(správná odpověď)" : "(nesprávná odpověď)"}</span>
+                {mine.includes(option.id) && <span className="ml-auto text-xs font-semibold text-gray-600">Vaše odpověď</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {question.questionType === "ranking" && (
+        <div className="mt-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 px-4 py-3">
+          <p className="font-semibold text-emerald-800">✓ Správné pořadí</p>
+          <ol className="mt-1 list-decimal pl-6 font-semibold text-gray-900">
+            {question.options.map((option) => (
+              <li key={option.id}>{option.text}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {question.questionType === "number" && range && (
+        <p className="mt-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 px-4 py-3 text-gray-900">
+          <span className="font-semibold text-emerald-800">✓ Správná odpověď: {range.min === range.max ? range.min : `${range.min}–${range.max}`}</span>
+          {myAnswer && "value" in myAnswer && <span className="block text-sm text-gray-700">Vaše odpověď: {myAnswer.value}</span>}
+        </p>
+      )}
+      {question.questionType === "pin_on_image" && area && image && (
+        <div className="mt-3">
+          <p className="mb-1.5 text-sm font-semibold text-emerald-800">✓ Správná oblast je vyznačená zeleně.</p>
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element -- viz components/QuestionImage.tsx */}
+            <img src={image.url} alt={image.alt || "Obrázek k otázce"} width={image.width} height={image.height} className="block h-auto w-full rounded-xl" />
+            <span
+              aria-hidden="true"
+              className="absolute rounded border-[3px] border-dashed border-emerald-600 bg-emerald-400/20"
+              style={{ left: `${area.x * 100}%`, top: `${area.y * 100}%`, width: `${area.width * 100}%`, height: `${area.height * 100}%` }}
+            />
+            {myAnswer &&
+              "points" in myAnswer &&
+              myAnswer.points.map((point, index) => (
+                <span
+                  key={index}
+                  aria-hidden="true"
+                  style={pinStyle(point)}
+                  className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brand shadow-[0_0_0_1px_#293244]"
+                />
+              ))}
+          </div>
+          {myAnswer && "points" in myAnswer && <p className="mt-1 text-xs text-gray-600">Fialová tečka je vaše odpověď.</p>}
+        </div>
+      )}
     </>
   );
 }
@@ -486,6 +520,7 @@ function FinalResultsSection({ publicCode, participantId }: { publicCode: string
                 answersBase={`/api/polls/public/${publicCode}/answers?`}
                 myAnswer={q.participantAnswer}
                 correctOptionId={q.correctOptionId}
+                correctAnswer={q.correctAnswer}
               />
             </div>
             {q.participantAnswer && (q.questionType === "open" || q.questionType === "ranking") && (

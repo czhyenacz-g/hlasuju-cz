@@ -10,9 +10,10 @@ export type SlideKind = "question" | "content" | "results" | "leaderboard";
 
 /**
  * Způsob odpovídání na otázku (docs/typy-hlasovani.md). Historická data
- * jsou vždy "single". Jen "single" může mít správnou odpověď a body.
+ * jsou vždy "single". Správnou odpověď a body mohou mít všechny typy
+ * kromě otevřené otázky, hvězdiček a škály (question-types/correct.ts).
  */
-export type QuestionType = "single" | "multiple" | "open" | "ranking" | "rating" | "scale" | "pin_on_image";
+export type QuestionType = "single" | "multiple" | "open" | "ranking" | "rating" | "scale" | "pin_on_image" | "number";
 
 /** Uložené nastavení typu — jen pole, která typ používá. Výchozí hodnoty: question-types/settings.ts. */
 export type QuestionSettings = {
@@ -29,7 +30,20 @@ export type QuestionSettings = {
   maxLabel?: string;
   /** pin_on_image */
   maxPoints?: number;
+  /** number: povolené rozmezí odpovědi (celá čísla). */
+  numberMin?: number;
+  numberMax?: number;
 };
+
+/** Obdélník v obrázku: 0–1 vzhledem k šířce a výšce obrázku. */
+export type CorrectArea = { x: number; y: number; width: number; height: number };
+
+/**
+ * Správná odpověď typů kromě „jedné možnosti“ (ta má correctOptionId):
+ * více možností = pořadí (index) správných možností, seřazení = pořadí
+ * zadané v editoru, bod v obrázku = obdélník, číslo = interval včetně mezí.
+ */
+export type CorrectAnswer = { optionIndexes: number[] } | { ranking: true } | { area: CorrectArea } | { min: number; max: number };
 
 /** Bod v obrázku: 0–1 vzhledem k šířce a výšce samotného obrázku. */
 export type PinPoint = { x: number; y: number };
@@ -57,7 +71,8 @@ export type QuestionResults =
   | { type: "ranking"; rows: RankingRow[] }
   | { type: "rating" | "scale"; average: number | null; median: number | null; distribution: { value: number; count: number }[] }
   | { type: "open" }
-  | { type: "pin_on_image"; totalPoints: number };
+  | { type: "pin_on_image"; totalPoints: number }
+  | { type: "number"; average: number | null; median: number | null; bins: { from: number; to: number; count: number }[] };
 
 export type QuestionImage = { url: string; width: number; height: number; alt: string | null };
 export type QuestionLink = { url: string; label: string | null; showDuringVoting: boolean };
@@ -72,6 +87,8 @@ export type CreatePollQuestionInput = {
   options: CreatePollOptionInput[];
   link?: QuestionLink | null;
   correctOptionIndex?: number | null;
+  /** Správná odpověď ostatních typů (null = bez správné odpovědi). */
+  correctAnswer?: CorrectAnswer | null;
   /** Obsahový slajd: text (odstavce oddělené prázdným řádkem). */
   body?: string | null;
   /** Výsledkový slajd: index otázky ve stejném seznamu (musí být před ním). */
@@ -113,6 +130,7 @@ export type UpdatePollQuestionInput = {
   images: QuestionImage[];
   link: QuestionLink | null;
   correctOptionIndex: number | null;
+  correctAnswer?: CorrectAnswer | null;
   body?: string | null;
   /** Index cílové otázky v `questions` téhož požadavku (ID nových otázek ještě neexistují). */
   resultsQuestionIndex?: number | null;
@@ -169,8 +187,11 @@ export type PublicPollView = {
     images: QuestionImage[];
     link: PublicQuestionLink | null;
     options: { id: number; text: string }[];
+    questionType: QuestionType;
+    settings: QuestionSettings | null;
     /** Jen tady (otázka ukončená) — nikdy v `activeQuestion`. */
     correctOptionId: number | null;
+    correctAnswer: CorrectAnswer | null;
   } | null;
   /**
    * Promítá se slajd, který není otázkou (obsah, výsledky, žebříček).
@@ -221,6 +242,9 @@ export type ModeratorQuestionView = {
   link: QuestionLink | null;
   options: { id: number; text: string; votes: number }[];
   correctOptionId: number | null;
+  correctAnswer: CorrectAnswer | null;
+  /** Kolik respondentů odpovědělo správně (null = otázka správnou odpověď nemá). */
+  correctCount: number | null;
 };
 
 export type ModeratorPollView = {
@@ -264,6 +288,7 @@ export type EditorQuestion = {
   link: QuestionLink | null;
   options: { id: number; text: string }[];
   correctOptionId: number | null;
+  correctAnswer: CorrectAnswer | null;
 };
 
 export type EditorContent = {
@@ -295,6 +320,7 @@ export type FinalResultsQuestion = {
   link: PublicQuestionLink | null;
   options: { id: number; text: string; votes: number }[];
   correctOptionId: number | null;
+  correctAnswer: CorrectAnswer | null;
   totalVotes: number;
   participantSelectedOptionId: number | null;
 };

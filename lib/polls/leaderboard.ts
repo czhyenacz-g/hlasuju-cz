@@ -1,5 +1,6 @@
 import { LIMITS } from "./limits.ts";
-import type { LeaderboardEntry, LeaderboardView, QuestionStatus, SlideKind } from "./types.ts";
+import { evaluateAnswer, isScored } from "./question-types/correct.ts";
+import type { Answer, CorrectAnswer, LeaderboardEntry, LeaderboardView, QuestionStatus, QuestionType, SlideKind } from "./types.ts";
 
 export type LeaderboardSlide = {
   id: number;
@@ -9,8 +10,24 @@ export type LeaderboardSlide = {
   correctOptionId: number | null;
   points: number;
   speedBonus: boolean;
+  /** Výchozí "single" (jen correctOptionId). */
+  questionType?: QuestionType;
+  correctAnswer?: CorrectAnswer | null;
+  /** ID možností v pořadí z editoru (seřazení, více možností). */
+  optionIds?: number[];
 };
-export type LeaderboardVote = { participantId: string; questionId: number; optionId: number | null };
+/** `answer` = celá odpověď; bez ní se bere `optionId` (jedna možnost). */
+export type LeaderboardVote = { participantId: string; questionId: number; optionId: number | null; answer?: Answer | null };
+
+function scoring(slide: LeaderboardSlide) {
+  return { questionType: slide.questionType ?? "single", correctOptionId: slide.correctOptionId, correctAnswer: slide.correctAnswer ?? null, optionIds: slide.optionIds ?? [] };
+}
+
+/** Je hlas správně? (null = otázka se nehodnotí) */
+export function isVoteCorrect(slide: LeaderboardSlide, vote: LeaderboardVote): boolean | null {
+  const answer = vote.answer !== undefined ? vote.answer : vote.optionId !== null ? { optionId: vote.optionId } : null;
+  return evaluateAnswer(scoring(slide), answer);
+}
 
 /**
  * Pořadí účastníků pro slajd žebříčku (čistá funkce, autoritativní výpočet
@@ -39,7 +56,7 @@ export function computeLeaderboard(
   registered: string[] = []
 ): LeaderboardView {
   const before = slides.filter((slide) => slide.kind === "question" && slide.position < leaderboardPosition);
-  const scoredAll = before.filter((slide) => slide.correctOptionId !== null);
+  const scoredAll = before.filter((slide) => isScored(scoring(slide)));
   const scored = new Map(scoredAll.filter((slide) => slide.status === "ended").map((slide) => [slide.id, slide]));
   const beforeIds = new Set(before.map((slide) => slide.id));
 
@@ -50,8 +67,7 @@ export function computeLeaderboard(
     if (!beforeIds.has(vote.questionId)) continue;
     const question = scored.get(vote.questionId);
     let gained = 0;
-    // Jiné typy než „jedna možnost“ správnou odpověď nemají (optionId null).
-    if (question && vote.optionId !== null && vote.optionId === question.correctOptionId) {
+    if (question && isVoteCorrect(question, vote)) {
       const order = correctSoFar.get(question.id) ?? 0;
       correctSoFar.set(question.id, order + 1);
       gained = question.points + (question.speedBonus ? (LIMITS.SPEED_BONUS[order] ?? 0) : 0);

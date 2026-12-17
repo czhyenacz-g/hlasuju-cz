@@ -8,13 +8,15 @@ import { addDays, MAX_CLOSING_DAYS, todayInPrague } from "../../lib/polls/closin
 import { hasOptions, QUESTION_TYPE_LABEL } from "../../lib/polls/question-types/catalog.ts";
 import { describeSettings } from "../../lib/polls/question-types/describe.ts";
 import { validateSettings } from "../../lib/polls/question-types/settings.ts";
-import type { PollMode, QuestionSettings, QuestionType, SlideKind } from "../../lib/polls/types.ts";
+import type { CorrectAnswer, CorrectArea, PollMode, QuestionSettings, QuestionType, SlideKind } from "../../lib/polls/types.ts";
 import { SLIDE_KIND_BADGE, SLIDE_KIND_ICON, SLIDE_KIND_LABEL } from "../../lib/polls/slide-labels.ts";
 import { normalizeLinkUrl } from "../../lib/polls/validate.ts";
 import { IMAGE_ACCEPT_ATTRIBUTE, prepareImage } from "../../lib/images/prepare-image.ts";
 import type { EditorContent, EditorQuestion, QuestionImage } from "../../lib/polls/types.ts";
 
 import { QuestionTypePicker, QuestionTypeSettings } from "./QuestionTypeFields.tsx";
+import { CorrectAnswerFields } from "./CorrectAnswerFields.tsx";
+import { validateCorrectAnswer } from "../../lib/polls/question-types/correct.ts";
 
 type OptionDraft = { key: string; id?: number; text: string };
 type ImageDraft =
@@ -59,6 +61,12 @@ type QuestionDraft = {
   options: OptionDraft[];
   // Klíč odpovědi označené jako správná (nepovinné), null = běžná anketa.
   correctKey: string | null;
+  // Více možností: klíče všech správných odpovědí (prázdné = bez správné).
+  correctKeys: string[];
+  // Seřazení, bod v obrázku, číslo (CorrectAnswerFields.tsx).
+  correctRanking: boolean;
+  correctArea: CorrectArea | null;
+  correctRange: { min: number | null; max: number | null } | null;
   // 0–3 obrázky (vedle sebe na plátně i na telefonu), anketa pro web max. 1.
   images: ImageItem[];
   linkUrl: string;
@@ -103,6 +111,10 @@ function emptyQuestion(expanded = true, kind: SlideKind = "question"): QuestionD
     expanded,
     options: kind === "question" ? [emptyOption(), emptyOption()] : [],
     correctKey: null,
+    correctKeys: [],
+    correctRanking: false,
+    correctArea: null,
+    correctRange: null,
     images: [],
     linkUrl: "",
     linkLabel: "",
@@ -139,6 +151,10 @@ function draftFromQuestion(question: EditorQuestion): QuestionDraft {
     expanded: false,
     options: question.options.map((option) => ({ key: `o${option.id}`, id: option.id, text: option.text })),
     correctKey: question.correctOptionId ? `o${question.correctOptionId}` : null,
+    correctKeys: question.correctAnswer && "optionIndexes" in question.correctAnswer ? question.correctAnswer.optionIndexes.map((index) => `o${question.options[index]?.id}`) : [],
+    correctRanking: Boolean(question.correctAnswer && "ranking" in question.correctAnswer),
+    correctArea: question.correctAnswer && "area" in question.correctAnswer ? question.correctAnswer.area : null,
+    correctRange: question.correctAnswer && "min" in question.correctAnswer ? { min: question.correctAnswer.min, max: question.correctAnswer.max } : null,
     images: question.images.map((image) => ({
       key: makeKey(),
       draft: { kind: "stored", url: image.url, width: image.width, height: image.height },
@@ -152,6 +168,33 @@ function draftFromQuestion(question: EditorQuestion): QuestionDraft {
 }
 
 const LETTERS = "ABCDEFGHIJ";
+
+/** Správná odpověď návrhu pro API (jen ostatní typy; jedna možnost má correctOptionIndex). */
+function draftCorrectAnswer(question: QuestionDraft): CorrectAnswer | null {
+  switch (question.questionType) {
+    case "multiple": {
+      const indexes = question.options.flatMap((option, index) => (question.correctKeys.includes(option.key) ? [index] : []));
+      return indexes.length ? { optionIndexes: indexes } : null;
+    }
+    case "ranking":
+      return question.correctRanking ? { ranking: true } : null;
+    case "pin_on_image":
+      return question.correctArea ? { area: question.correctArea } : null;
+    case "number":
+      return question.correctRange && question.correctRange.min !== null && question.correctRange.max !== null
+        ? { min: question.correctRange.min, max: question.correctRange.max }
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** Má návrh otázky správnou odpověď (boduje se)? */
+function draftScored(question: QuestionDraft): boolean {
+  if (question.kind !== "question") return false;
+  if (question.questionType === "single") return question.options.some((o) => o.key === question.correctKey);
+  return draftCorrectAnswer(question) !== null;
+}
 
 function revokePending(images: ImageItem[]) {
   for (const item of images) if (item.draft.kind === "pending") URL.revokeObjectURL(item.draft.previewUrl);
@@ -212,7 +255,7 @@ function resultsIndex(question: QuestionDraft, all: QuestionDraft[]): number | n
 /** Návrh otázky → vstup pro PUT /content (zamčené otázky beze změny). */
 function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url: string; width: number; height: number }>, all: QuestionDraft[]) {
   if (question.locked && question.original) {
-    const { id, kind, questionType, settings, text, options, images, link, correctOptionId, points, speedBonus } = question.original;
+    const { id, kind, questionType, settings, text, options, images, link, correctOptionId, correctAnswer, points, speedBonus } = question.original;
     const correctIndex = options.findIndex((option) => option.id === correctOptionId);
     return {
       id,
@@ -224,6 +267,7 @@ function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url:
       images,
       link,
       correctOptionIndex: correctIndex === -1 ? null : correctIndex,
+      correctAnswer,
       points,
       speedBonus,
       // Jediné, co jde u spuštěné otázky změnit (jen vzhled promítání).
@@ -252,6 +296,7 @@ function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url:
       images: question.kind === "content" ? images : [],
       link: null,
       correctOptionIndex: null,
+      correctAnswer: null,
       body: question.kind === "content" ? question.body.trim() || null : null,
       resultsQuestionIndex: resultsIndex(question, all),
       points: 1,
@@ -262,7 +307,7 @@ function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url:
   }
 
   const options = hasOptions(question.questionType) ? question.options : [];
-  // Správnou odpověď má jen otázka s jednou možností.
+  // Jedna možnost: index správné odpovědi; ostatní typy: correctAnswer.
   const correctIndex = question.questionType === "single" ? options.findIndex((option) => option.key === question.correctKey) : -1;
   const settings = validateSettings(question.questionType, question.settings, options.length);
   return {
@@ -277,10 +322,11 @@ function toPayloadQuestion(question: QuestionDraft, uploaded: Map<string, { url:
       ? { url: question.linkUrl.trim(), label: question.linkLabel.trim() || null, showDuringVoting: question.linkShowDuringVoting }
       : null,
     correctOptionIndex: correctIndex === -1 ? null : correctIndex,
+    correctAnswer: question.questionType === "single" ? null : draftCorrectAnswer(question),
     body: null,
     resultsQuestionIndex: null,
     points: question.points,
-    speedBonus: correctIndex !== -1 && question.speedBonus,
+    speedBonus: draftScored(question) && question.speedBonus,
     showTimer: question.showTimer,
     textCenter: false,
   };
@@ -398,6 +444,10 @@ export default function PollEditor(props: PollEditorProps) {
         textCenter: source.textCenter,
         options: copiedOptions,
         correctKey: copiedOptions[source.options.findIndex((o) => o.key === source.correctKey)]?.key ?? null,
+        correctKeys: source.options.flatMap((o, i) => (source.correctKeys.includes(o.key) ? [copiedOptions[i].key] : [])),
+        correctRanking: source.correctRanking,
+        correctArea: source.correctArea,
+        correctRange: source.correctRange ? { ...source.correctRange } : null,
         // Uložené obrázky může sdílet i kopie; nenahrané se musí nahrát znovu.
         images: source.images.filter((item) => item.draft.kind === "stored").map((item) => ({ ...item, key: makeKey() })),
         linkUrl: source.linkUrl,
@@ -530,6 +580,13 @@ export default function PollEditor(props: PollEditorProps) {
       if (q.questionType === "pin_on_image" && q.images.length !== 1) {
         return `Otázka ${index + 1}: ${q.images.length === 0 ? "nahrajte obrázek, do kterého se bude klikat." : "ponechte jen jeden obrázek."}`;
       }
+      if (q.questionType === "number" && q.correctRange && (q.correctRange.min === null || q.correctRange.max === null)) {
+        return `Otázka ${index + 1}: doplňte správný interval, nebo ho vypněte.`;
+      }
+      if (q.questionType !== "single") {
+        const correct = validateCorrectAnswer(q.questionType, draftCorrectAnswer(q), withOptions ? q.options.length : 0, settings.value);
+        if (!correct.ok) return `Otázka ${index + 1}: ${correct.error}`;
+      }
       if (q.linkUrl.trim() && !normalizeLinkUrl(q.linkUrl)) {
         return `Otázka ${index + 1}: odkaz musí být platná adresa (http:// nebo https://).`;
       }
@@ -605,6 +662,7 @@ export default function PollEditor(props: PollEditorProps) {
             options: payload.options,
             link: payload.link,
             correctOptionIndex: payload.correctOptionIndex,
+            correctAnswer: payload.correctAnswer,
             body: payload.body,
             resultsQuestionIndex: payload.resultsQuestionIndex,
             points: payload.points,
@@ -1089,6 +1147,23 @@ function QuestionCard({
                         onUpdateOptions((options) => options.map((o) => (o.key === option.key ? { ...o, text } : o)))
                       }
                     />
+                    {question.questionType === "multiple" && (
+                      <label
+                        className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-gray-600 hover:bg-pastel-green has-[:checked]:bg-pastel-green has-[:checked]:font-semibold has-[:checked]:text-emerald-800"
+                        title="Označit jako správnou odpověď"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={question.correctKeys.includes(option.key)}
+                          onChange={(e) =>
+                            onChange({ correctKeys: e.target.checked ? [...question.correctKeys, option.key] : question.correctKeys.filter((key) => key !== option.key) })
+                          }
+                          className="h-4 w-4 accent-emerald-700"
+                        />
+                        <span className="hidden sm:inline">Správná</span>
+                        <span className="sr-only sm:hidden">Odpověď {LETTERS[optionIndex]} je správná</span>
+                      </label>
+                    )}
                     {question.questionType === "single" && (
                     <label
                       className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-gray-600 hover:bg-pastel-green has-[:checked]:bg-pastel-green has-[:checked]:font-semibold has-[:checked]:text-emerald-800"
@@ -1140,11 +1215,30 @@ function QuestionCard({
                   )}
                 </p>
                 )}
-                {!single && question.questionType === "single" && question.options.some((o) => o.key === question.correctKey) && (
-                  <ScoringFields question={question} onChange={onChange} />
+                {question.questionType === "multiple" && (
+                  <p className="pl-9 text-xs text-gray-500">
+                    Správné odpovědi jsou nepovinné. Body dostane jen ten, kdo vybere všechny správné a žádnou špatnou.
+                    {question.correctKeys.some((key) => question.options.some((o) => o.key === key)) && (
+                      <>
+                        {" "}
+                        <button type="button" onClick={() => onChange({ correctKeys: [] })} className="font-semibold text-brand hover:underline">
+                          Zrušit správné odpovědi
+                        </button>
+                      </>
+                    )}
+                  </p>
                 )}
               </div>
               )}
+
+              <CorrectAnswerFields
+                type={question.questionType}
+                settings={question.settings}
+                draft={question}
+                imageUrl={question.images[0] ? previewUrlOf(question.images[0].draft) : null}
+                onChange={onChange}
+              />
+              {!single && draftScored(question) && <ScoringFields question={question} onChange={onChange} />}
 
               <LinkField question={question} onChange={onChange} />
             </>
@@ -1234,10 +1328,17 @@ function LockedQuestionBody({ question }: { question: QuestionDraft }) {
           <li key={option.key}>
             <span className="mr-2 font-bold text-gray-400">{LETTERS[optionIndex]}</span>
             {option.text}
-            {option.key === question.correctKey && <span className="ml-2 font-semibold text-emerald-800">✓ správná</span>}
+            {(option.key === question.correctKey || question.correctKeys.includes(option.key)) && <span className="ml-2 font-semibold text-emerald-800">✓ správná</span>}
           </li>
         ))}
       </ul>
+      {question.correctRanking && <p className="text-sm font-semibold text-emerald-800">✓ Správné je pořadí, jak je zadané.</p>}
+      {question.correctRange && question.correctRange.min !== null && (
+        <p className="text-sm font-semibold text-emerald-800">
+          ✓ Správně: {question.correctRange.min === question.correctRange.max ? question.correctRange.min : `${question.correctRange.min}–${question.correctRange.max}`}
+        </p>
+      )}
+      {question.correctArea && <p className="text-sm font-semibold text-emerald-800">✓ Má vyznačenou správnou oblast.</p>}
       {question.linkUrl && <p className="truncate text-sm text-gray-500">Odkaz: {question.linkUrl}</p>}
     </div>
   );
@@ -1477,7 +1578,7 @@ function contentLayout(question: QuestionDraft): string {
 
 function scoredBefore(question: QuestionDraft, all: QuestionDraft[]): number {
   const index = all.indexOf(question);
-  return all.slice(0, index).filter((q) => q.kind === "question" && q.questionType === "single" && q.options.some((o) => o.key === q.correctKey)).length;
+  return all.slice(0, index).filter(draftScored).length;
 }
 
 /** Název a stručný náhled slajdu do hlavičky karty. */
@@ -1504,7 +1605,7 @@ function slideSummary(question: QuestionDraft, all: QuestionDraft[]): { title: s
       };
     }
     default: {
-      const correct = question.questionType === "single" && question.options.some((o) => o.key === question.correctKey);
+      const correct = draftScored(question);
       return {
         title: question.text.trim() || "Nová otázka",
         detail: [

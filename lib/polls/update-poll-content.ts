@@ -7,7 +7,7 @@ import { questionImageColumns, questionMediaColumns, toQuestionImages } from "./
 import { LIMITS } from "./limits.ts";
 import { questionTypeColumns } from "./question-types/load-results.ts";
 import { sameSettings } from "./question-types/settings.ts";
-import type { QuestionImage, QuestionSettings, QuestionStatus, QuestionType, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
+import type { CorrectAnswer, QuestionImage, QuestionSettings, QuestionStatus, QuestionType, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
 
 export type UpdatePollContentResult =
   | { ok: true; version: number }
@@ -31,6 +31,7 @@ type ExistingQuestion = {
   linkLabel: string | null;
   linkShowDuringVoting: boolean;
   correctOptionId: number | null;
+  correctAnswer: CorrectAnswer | null;
   options: { id: number; text: string }[];
   voteCount: number;
 };
@@ -64,8 +65,9 @@ function sameLockedContent(existing: ExistingQuestion, input: UpdatePollQuestion
       : true) &&
     // Správná odpověď spuštěné otázky je zamčená stejně jako odpovědi.
     existing.correctOptionId === (input.correctOptionIndex === null ? null : (input.options[input.correctOptionIndex]?.id ?? null)) &&
+    JSON.stringify(existing.correctAnswer ?? null) === JSON.stringify(input.correctAnswer ?? null) &&
     // Body už odehrané otázky by zpětně změnily žebříček.
-    (existing.correctOptionId === null || (existing.points === (input.points ?? 1) && existing.speedBonus === (input.speedBonus ?? false)))
+    ((existing.correctOptionId === null && existing.correctAnswer === null) || (existing.points === (input.points ?? 1) && existing.speedBonus === (input.speedBonus ?? false)))
   );
 }
 
@@ -78,6 +80,7 @@ function questionColumns(input: UpdatePollQuestionInput, position: number) {
     speedBonus: input.speedBonus ?? false,
     questionType: input.questionType ?? "single",
     settings: input.settings ?? null,
+    correctAnswer: input.correctAnswer ?? null,
     showTimer: input.showTimer ?? (input.kind ?? "question") === "question",
     textCenter: input.textCenter ?? false,
     position,
@@ -186,6 +189,7 @@ export async function updatePollContent(moderatorToken: string, input: UpdatePol
         linkLabel: row.linkLabel,
         linkShowDuringVoting: row.linkShowDuringVoting,
         correctOptionId: row.correctOptionId,
+        correctAnswer: row.correctAnswer,
         options: [],
         voteCount: 0,
       });

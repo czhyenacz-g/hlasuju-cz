@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { computeHeatmap, heatmapPixels, heatmapSize } from "../../lib/polls/question-types/heatmap.ts";
 import { pinStyle } from "../../lib/polls/question-types/pins.ts";
-import type { PinAnswers, PinPoint, QuestionImage } from "../../lib/polls/types.ts";
+import type { CorrectArea, PinAnswers, PinPoint, QuestionImage } from "../../lib/polls/types.ts";
 
 type View = "points" | "heatmap" | "image";
 const VIEWS: { view: View; label: string }[] = [
@@ -34,6 +34,7 @@ export default function PinResults({
   imageProxyUrl,
   fitHeight,
   fileName = "bod-v-obrazku",
+  correctArea = null,
 }: {
   image: QuestionImage | undefined;
   endpoint: string;
@@ -41,6 +42,8 @@ export default function PinResults({
   imageProxyUrl?: string;
   fitHeight?: string;
   fileName?: string;
+  /** Vyznačená správná oblast (jen u ukončené otázky). */
+  correctArea?: CorrectArea | null;
 }) {
   const [view, setView] = useState<View>("points");
   const [points, setPoints] = useState<PinPoint[] | null>(null);
@@ -148,6 +151,13 @@ export default function PinResults({
       <div className="relative mx-auto w-full" style={fitHeight ? { width: `min(100%, calc(${fitHeight} * ${aspect}))` } : undefined}>
         {/* eslint-disable-next-line @next/next/no-img-element -- viz components/QuestionImage.tsx */}
         <img src={image.url} alt={image.alt || "Obrázek k otázce"} width={image.width} height={image.height} className="block h-auto w-full" />
+        {correctArea && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute rounded border-[3px] border-dashed border-emerald-600 bg-emerald-400/15"
+            style={{ left: `${correctArea.x * 100}%`, top: `${correctArea.y * 100}%`, width: `${correctArea.width * 100}%`, height: `${correctArea.height * 100}%` }}
+          />
+        )}
         {view === "heatmap" && <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />}
         {view === "points" &&
           points?.map((point, index) => (
@@ -161,6 +171,7 @@ export default function PinResults({
           ))}
       </div>
 
+      {correctArea && <p className="text-sm font-semibold text-emerald-800">✓ Správná oblast je vyznačená zelenou přerušovanou čarou.</p>}
       {view === "heatmap" && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
           <span>méně</span>

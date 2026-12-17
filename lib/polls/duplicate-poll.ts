@@ -74,6 +74,7 @@ export async function duplicatePoll(moderatorToken: string): Promise<DuplicatePo
       options: slideOptions.map((option) => ({ text: option.text })),
       link: slide.linkUrl ? { url: slide.linkUrl, label: slide.linkLabel, showDuringVoting: slide.linkShowDuringVoting } : null,
       correctOptionIndex: correctIndex === -1 ? null : correctIndex,
+      correctAnswer: slide.correctAnswer,
       resultsQuestionIndex: target === undefined ? null : target,
     };
   });

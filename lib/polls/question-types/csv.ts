@@ -1,5 +1,6 @@
 import type { CsvCell } from "../../csv.ts";
-import type { PinPoint, QuestionResults, QuestionSettings, QuestionType } from "../types.ts";
+import type { CorrectAnswer, PinPoint, QuestionResults, QuestionSettings, QuestionType } from "../types.ts";
+import { correctOptionIdsOf, describeCorrectAnswer, isScored } from "./correct.ts";
 import { formatNumber } from "./catalog.ts";
 import { percentOf } from "./results.ts";
 import { resolveSettings } from "./settings.ts";
@@ -15,11 +16,37 @@ export type CsvQuestion = {
   options: { id?: number; text: string; votes: number }[];
   totalVotes: number;
   correctOptionId?: number | null;
+  correctAnswer?: CorrectAnswer | null;
+  /** Kolik respondentů odpovědělo správně (jen otázka se správnou odpovědí). */
+  correctCount?: number | null;
   answers?: ExportAnswer[];
 };
 
+/** Pro vyhodnocení správnosti z exportní otázky (ID možností v pořadí z editoru). */
+export function scoredOf(question: CsvQuestion) {
+  return {
+    questionType: question.questionType,
+    correctOptionId: question.correctOptionId ?? null,
+    correctAnswer: question.correctAnswer ?? null,
+    optionIds: question.options.map((option) => option.id).filter((id): id is number => id !== undefined),
+  };
+}
+
 /** Tabulka jedné otázky se sloupci podle jejího typu (bez hlavičky s textem otázky). */
 export function questionCsvRows(question: CsvQuestion): CsvCell[][] {
+  const rows = typeRows(question);
+  const scored = scoredOf(question);
+  // Typy bez sloupce „Správná“ dostanou správnou odpověď pod tabulku.
+  if (isScored(scored) && question.questionType !== "single" && question.questionType !== "multiple") {
+    const text = (id: number) => question.options.find((option) => option.id === id)?.text;
+    rows.push(["Správná odpověď", describeCorrectAnswer(scored, text)]);
+  }
+  if (isScored(scored) && question.correctCount != null) rows.push(["Správně odpovědělo", question.correctCount]);
+  return rows;
+}
+
+function typeRows(question: CsvQuestion): CsvCell[][] {
+  const correctIds = correctOptionIdsOf(scoredOf(question));
   const { results, totalVotes } = question;
   const percent = (count: number) => `${percentOf(count, totalVotes)} %`;
 
@@ -37,8 +64,8 @@ export function questionCsvRows(question: CsvQuestion): CsvCell[][] {
       ];
     case "multiple":
       return [
-        ["Odpověď", "Počet výběrů", "Procento respondentů"],
-        ...question.options.map((option) => [option.text, option.votes, percent(option.votes)]),
+        ["Odpověď", "Počet výběrů", "Procento respondentů", "Správná"],
+        ...question.options.map((option) => [option.text, option.votes, percent(option.votes), option.id !== undefined && correctIds.includes(option.id) ? "ano" : ""]),
         ["Respondentů", totalVotes],
         ["Vybraných odpovědí celkem", results.selections],
       ];
@@ -60,6 +87,14 @@ export function questionCsvRows(question: CsvQuestion): CsvCell[][] {
         ["Respondentů", "", totalVotes],
       ];
     }
+    case "number":
+      return [
+        ["Od", "Do", "Počet", "Procenta"],
+        ...results.bins.map((bin) => [bin.from, bin.to, bin.count, percent(bin.count)]),
+        ["Průměr", "", results.average === null ? "" : formatNumber(results.average)],
+        ["Medián", "", results.median === null ? "" : formatNumber(results.median)],
+        ["Respondentů", "", totalVotes],
+      ];
     case "open": {
       const answers = question.answers ?? [];
       const named = answers.some((answer) => answer.label !== null);

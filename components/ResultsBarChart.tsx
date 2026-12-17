@@ -27,8 +27,10 @@ export default function ResultsBarChart({
   selectedOptionId = null,
   selectedOptionIds,
   correctOptionId = null,
+  correctOptionIds,
   leadingIds = [],
   large = false,
+  columns = false,
 }: {
   options: ResultOption[];
   totalVotes: number;
@@ -38,11 +40,18 @@ export default function ResultsBarChart({
   /** Nejúspěšnější možnosti ke zvýraznění; u vyhodnocené správné odpovědi se neukazují. */
   leadingIds?: number[];
   correctOptionId?: number | null;
+  /** Více správných možností (více možností); má přednost před correctOptionId. */
+  correctOptionIds?: number[];
   large?: boolean;
+  /** Plátno s mnoha možnostmi: svislé sloupce vedle sebe, ať se vejdou všechny. */
+  columns?: boolean;
 }) {
   const selected = selectedOptionIds ?? (selectedOptionId === null ? [] : [selectedOptionId]);
   const highlightMode = selected.length > 0;
-  const evaluated = correctOptionId !== null && options.some((option) => option.id === correctOptionId);
+  const correctIds = (correctOptionIds ?? (correctOptionId === null ? [] : [correctOptionId])).filter((id) => options.some((option) => option.id === id));
+  const evaluated = correctIds.length > 0;
+
+  if (columns) return <ResultColumns options={options} totalVotes={totalVotes} correctIds={correctIds} leadingIds={evaluated ? [] : leadingIds} />;
 
   return (
     <div className={`flex flex-col ${large ? "gap-5 lg:gap-6" : "gap-4"}`}>
@@ -50,7 +59,7 @@ export default function ResultsBarChart({
         const percent = totalVotes > 0 ? Math.round((option.votes / totalVotes) * 100) : 0;
         const isSelected = selected.includes(option.id);
         const isLeading = !evaluated && leadingIds.includes(option.id);
-        const isCorrect = evaluated && option.id === correctOptionId;
+        const isCorrect = evaluated && correctIds.includes(option.id);
         const wrapperClass = evaluated
           ? isCorrect
             ? "rounded-xl border-2 border-emerald-600 bg-emerald-50 p-3"
@@ -109,5 +118,52 @@ export default function ResultsBarChart({
         );
       })}
     </div>
+  );
+}
+
+/**
+ * Sloupce vedle sebe pro plátno (5 a víc možností): počet a procenta nad
+ * sloupcem, písmeno a text pod ním. Správné zeleně s ✓, ostatní × —
+ * nikdy jen barvou.
+ */
+function ResultColumns({ options, totalVotes, correctIds, leadingIds }: { options: ResultOption[]; totalVotes: number; correctIds: number[]; leadingIds: number[] }) {
+  const max = Math.max(1, ...options.map((option) => option.votes));
+  const evaluated = correctIds.length > 0;
+  return (
+    <ul className="flex items-stretch gap-2 lg:gap-4">
+      {options.map((option, index) => {
+        const percent = totalVotes > 0 ? Math.round((option.votes / totalVotes) * 100) : 0;
+        const isCorrect = correctIds.includes(option.id);
+        const isLeading = leadingIds.includes(option.id);
+        const bar = evaluated ? (isCorrect ? "bg-emerald-600" : "bg-red-300") : isLeading ? "bg-brand" : "bg-brand/70";
+        return (
+          <li key={option.id} className="flex min-w-0 flex-1 flex-col items-center">
+            <span className="flex h-[clamp(9rem,38vh,26rem)] w-full flex-col items-center justify-end">
+              <span className="mb-1 flex items-center gap-1 text-xl font-bold tabular-nums text-gray-900 lg:text-3xl">
+                {evaluated && (
+                  <span aria-hidden="true" className={isCorrect ? "text-emerald-700" : "text-red-700"}>
+                    {isCorrect ? "✓" : "×"}
+                  </span>
+                )}
+                {option.votes}
+              </span>
+              <span className="mb-1 text-base tabular-nums text-gray-600 lg:text-xl">{percent} %</span>
+              <span
+                className={`w-full max-w-[9rem] rounded-t-xl transition-all duration-500 ease-out ${option.votes === 0 ? "bg-gray-200" : bar}`}
+                style={{ height: option.votes === 0 ? 4 : `${(option.votes / max) * 70}%` }}
+              />
+            </span>
+            <span className="mt-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-base font-bold text-white lg:h-10 lg:w-10 lg:text-xl">{LETTERS[index]}</span>
+            <span className={`mt-1 line-clamp-3 w-full break-words text-center text-base leading-snug lg:text-xl ${isCorrect || isLeading ? "font-bold text-gray-900" : "font-medium text-gray-800"}`}>
+              {option.text}
+            </span>
+            <span className="sr-only">
+              {`${option.votes} ${votesLabel(option.votes)}, ${percent} %`}
+              {evaluated ? (isCorrect ? " (správná odpověď)" : " (nesprávná odpověď)") : ""}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

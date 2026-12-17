@@ -28,6 +28,10 @@ export const LIMITS = {
   MAX_SCALE: 10,
   MAX_SCALE_LABEL_LENGTH: 60,
   MAX_PIN_POINTS: 10,
+  // Číslo z rozmezí: meze i odpovědi v ±1 miliarda (sloupec integer).
+  MAX_NUMBER_ABS: 1_000_000_000,
+  // Nejvýš tolik sloupců v grafu odpovědí na číslo.
+  NUMBER_BINS: 20,
   OPEN_ANSWERS_PAGE_SIZE: 50,
   MAX_ANSWER_SEARCH_LENGTH: 100,
   MAX_OPTION_LENGTH: 150,

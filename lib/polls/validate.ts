@@ -1,8 +1,9 @@
 import { LIMITS } from "./limits.ts";
 import { parseClosingDate } from "./closing-date.ts";
 import { hasOptions, isQuestionType } from "./question-types/catalog.ts";
+import { validateCorrectAnswer } from "./question-types/correct.ts";
 import { validateSettings } from "./question-types/settings.ts";
-import type { CreatePollInput, QuestionImage, QuestionLink, QuestionType, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
+import type { CorrectAnswer, CreatePollInput, QuestionImage, QuestionLink, QuestionType, SlideKind, UpdatePollInput, UpdatePollQuestionInput } from "./types.ts";
 
 export type ValidationResult = { ok: true; value: CreatePollInput } | { ok: false; error: string };
 export type UpdateValidationResult = { ok: true; value: UpdatePollInput } | { ok: false; error: string };
@@ -220,7 +221,7 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
       if ((Array.isArray(q.options) && q.options.length > 0) || (q.options !== undefined && q.options !== null && !Array.isArray(q.options))) {
         return { ok: false, error: `${prefix}: tento typ slajdu nemá odpovědi.` };
       }
-      if ((q.correctOptionIndex !== undefined && q.correctOptionIndex !== null) || (q.link !== undefined && q.link !== null)) {
+      if ((q.correctOptionIndex !== undefined && q.correctOptionIndex !== null) || (q.correctAnswer !== undefined && q.correctAnswer !== null) || (q.link !== undefined && q.link !== null)) {
         return { ok: false, error: `${prefix}: tento typ slajdu nemá správnou odpověď ani odkaz.` };
       }
 
@@ -259,6 +260,7 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
         images,
         link: null,
         correctOptionIndex: null,
+        correctAnswer: null,
         body,
         resultsQuestionIndex,
         points: 1,
@@ -335,7 +337,7 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
     // Nepovinná správná odpověď = index do `options` (nejvýš jedna z principu).
     let correctOptionIndex: number | null = null;
     if (questionType !== "single" && q.correctOptionIndex !== undefined && q.correctOptionIndex !== null) {
-      return { ok: false, error: `${prefix}: správnou odpověď může mít jen otázka s jednou možností.` };
+      return { ok: false, error: `${prefix}: tento typ otázky nemá jednu správnou možnost.` };
     }
     if (q.correctOptionIndex !== undefined && q.correctOptionIndex !== null) {
       if (!Number.isInteger(q.correctOptionIndex) || (q.correctOptionIndex as number) < 0 || (q.correctOptionIndex as number) >= options.length) {
@@ -343,6 +345,16 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
       }
       correctOptionIndex = q.correctOptionIndex as number;
     }
+
+    // Správná odpověď ostatních typů (více možností, seřazení, bod, číslo).
+    let correctAnswer: CorrectAnswer | null = null;
+    if (q.correctAnswer !== undefined && q.correctAnswer !== null) {
+      if (questionType === "single") return { ok: false, error: `${prefix}: neplatná správná odpověď.` };
+      const correct = validateCorrectAnswer(questionType, q.correctAnswer, options.length, settings.value);
+      if (!correct.ok) return { ok: false, error: `${prefix}: ${correct.error}` };
+      correctAnswer = correct.value;
+    }
+    const scored = correctOptionIndex !== null || correctAnswer !== null;
 
     // Body za správnou odpověď (bez správné odpovědi se nepoužijí).
     let points = 1;
@@ -357,7 +369,7 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
     if (q.speedBonus !== undefined && q.speedBonus !== null && typeof q.speedBonus !== "boolean") {
       return { ok: false, error: `${prefix}: neplatné nastavení bonusu za rychlost.` };
     }
-    const speedBonus = q.speedBonus === true && correctOptionIndex !== null;
+    const speedBonus = q.speedBonus === true && scored;
 
     // „Zobrazovat čas“ — u otázky ve výchozím stavu zapnuto. Dřívější
     // odpočet (timeLimitSeconds ze staršího editoru) se ignoruje.
@@ -373,6 +385,7 @@ function validateQuestions(raw: unknown, mode: "create" | "update"): FieldResult
       images,
       link: link.value,
       correctOptionIndex,
+      correctAnswer,
       body: null,
       resultsQuestionIndex: null,
       points,
@@ -460,6 +473,7 @@ export function validateCreatePollInput(input: unknown): ValidationResult {
         options: q.options.map((o) => ({ text: o.text })),
         link: q.link,
         correctOptionIndex: q.correctOptionIndex,
+        correctAnswer: q.correctAnswer ?? null,
         body: q.body,
         resultsQuestionIndex: q.resultsQuestionIndex,
         points: q.points,

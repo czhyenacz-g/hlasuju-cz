@@ -120,6 +120,13 @@
       "when": 1797431557966,
       "tag": "0016_question_types",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797501170838,
+      "tag": "0017_correct_answer",
+      "breakpoints": true
     }
   ]
 }

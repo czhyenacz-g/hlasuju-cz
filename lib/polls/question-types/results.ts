@@ -1,4 +1,5 @@
 import type { QuestionResults, QuestionSettings, QuestionType, RankingRow } from "../types.ts";
+import { LIMITS } from "../limits.ts";
 import { resolveSettings } from "./settings.ts";
 
 // Čisté výpočty výsledků nad počty z databáze (load-results.ts).
@@ -59,6 +60,39 @@ export function computeNumeric(counts: { value: number; count: number }[], min: 
   };
 }
 
+/**
+ * Číslo z rozmezí: průměr, medián a sloupce rozložení. Rozmezí může být
+ * velké (až miliardy) — sloupců je nejvýš NUMBER_BINS, každý pokrývá
+ * stejně širokou část rozmezí (u malého rozmezí jedna hodnota = sloupec).
+ */
+export function computeNumberResults(counts: { value: number; count: number }[], min: number, max: number, maxBins: number) {
+  const span = max - min + 1;
+  const width = Math.max(1, Math.ceil(span / maxBins));
+  const binCount = Math.ceil(span / width);
+  const bins = Array.from({ length: binCount }, (_, index) => ({ from: min + index * width, to: Math.min(max, min + (index + 1) * width - 1), count: 0 }));
+  const sorted = counts.filter((row) => row.count > 0).sort((a, b) => a.value - b.value);
+  let total = 0;
+  for (const row of sorted) {
+    const index = Math.min(binCount - 1, Math.max(0, Math.floor((row.value - min) / width)));
+    bins[index].count += row.count;
+    total += row.count;
+  }
+  if (total === 0) return { average: null, median: null, bins };
+  const at = (position: number) => {
+    let seen = 0;
+    for (const row of sorted) {
+      seen += row.count;
+      if (position < seen) return row.value;
+    }
+    return sorted[sorted.length - 1].value;
+  };
+  return {
+    average: sorted.reduce((sum, row) => sum + row.value * row.count, 0) / total,
+    median: (at(Math.floor((total - 1) / 2)) + at(Math.floor(total / 2))) / 2,
+    bins,
+  };
+}
+
 /** Celá procenta z počtu respondentů (u více možností může součet přesáhnout 100). */
 export function percentOf(count: number, respondents: number): number {
   return respondents > 0 ? Math.round((count / respondents) * 100) : 0;
@@ -101,5 +135,9 @@ export function buildResults(
       return { type };
     case "pin_on_image":
       return { type, totalPoints: tally.points };
+    case "number": {
+      const { numberMin, numberMax } = resolveSettings(type, question.settings);
+      return { type, ...computeNumberResults(tally.values, numberMin, numberMax, LIMITS.NUMBER_BINS) };
+    }
   }
 }

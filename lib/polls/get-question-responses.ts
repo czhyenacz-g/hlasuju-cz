@@ -4,7 +4,8 @@ import { getDb } from "../../db/index.ts";
 import { options, participants, polls, questions, votes } from "../../db/schema.ts";
 import { formatAnswer, fromAnswerColumns } from "./question-types/answers.ts";
 import type { ExportAnswer } from "./question-types/csv.ts";
-import type { QuestionResponseRow, QuestionResponsesPage, QuestionType } from "./types.ts";
+import { evaluateAnswer } from "./question-types/correct.ts";
+import type { Answer, CorrectAnswer, QuestionResponseRow, QuestionResponsesPage, QuestionType } from "./types.ts";
 
 export const RESPONSES_PAGE_SIZE = 100;
 
@@ -49,9 +50,25 @@ const answerColumns = {
 
 /** Texty odpovědí hlasování podle ID (pro převod odpovědi na text). */
 async function loadOptionTexts(db: Db, pollId: number) {
-  const rows = await db.select({ id: options.id, text: options.text }).from(options).innerJoin(questions, eq(options.questionId, questions.id)).where(eq(questions.pollId, pollId));
+  const rows = await db
+    .select({ id: options.id, text: options.text, questionId: options.questionId })
+    .from(options)
+    .innerJoin(questions, eq(options.questionId, questions.id))
+    .where(eq(questions.pollId, pollId))
+    .orderBy(options.position);
   const texts = new Map(rows.map((row) => [row.id, row.text]));
-  return (id: number) => texts.get(id);
+  const optionText = (id: number) => texts.get(id);
+  /** ID možností otázky v pořadí z editoru (vyhodnocení seřazení a více možností). */
+  optionText.idsOf = (questionId: number) => rows.filter((row) => row.questionId === questionId).map((row) => row.id);
+  return optionText;
+}
+
+type CorrectSource = { questionType: string; status: string; correctOptionId: number | null; correctAnswer: CorrectAnswer | null };
+
+/** Správnost odpovědi — jen u ukončené otázky, stejně jako všude jinde. */
+function correctness(question: CorrectSource, optionIds: number[], answer: Answer | null): boolean | null {
+  if (question.status !== "ended") return null;
+  return evaluateAnswer({ questionType: question.questionType as QuestionType, correctOptionId: question.correctOptionId, correctAnswer: question.correctAnswer, optionIds }, answer);
 }
 
 async function findPoll(db: Db, moderatorToken: string) {
@@ -77,13 +94,11 @@ export async function getQuestionResponses(
   if (!poll) return null;
 
   const [question] = await db
-    .select({ id: questions.id, correctOptionId: questions.correctOptionId, status: questions.status, questionType: questions.questionType })
+    .select({ id: questions.id, correctOptionId: questions.correctOptionId, correctAnswer: questions.correctAnswer, status: questions.status, questionType: questions.questionType })
     .from(questions)
     .where(and(eq(questions.id, questionId), eq(questions.pollId, poll.id)))
     .limit(1);
   if (!question) return null;
-  // Správnost jen u ukončené otázky — stejně jako všude jinde.
-  const correctOptionId = question.status === "ended" ? question.correctOptionId : null;
 
   const ranked = rankedParticipants(db, poll.id);
   const optionText = await loadOptionTexts(db, poll.id);
@@ -113,7 +128,7 @@ export async function getQuestionResponses(
       (row): QuestionResponseRow => ({
         label: toLabel(row),
         optionText: formatAnswer(question.questionType as QuestionType, fromAnswerColumns(row), optionText),
-        correct: correctOptionId === null ? null : row.optionId === correctOptionId,
+        correct: correctness(question, optionText.idsOf(question.id), fromAnswerColumns(row)),
       })
     ),
   };
@@ -138,6 +153,8 @@ export async function getPollResponses(pollId: number): Promise<PollResponseRow[
       questionText: questions.text,
       questionStatus: questions.status,
       correctOptionId: questions.correctOptionId,
+      correctAnswer: questions.correctAnswer,
+      questionId: questions.id,
     })
     .from(votes)
     .innerJoin(ranked, eq(ranked.participantId, votes.participantId))
@@ -148,7 +165,7 @@ export async function getPollResponses(pollId: number): Promise<PollResponseRow[
   return rows.map((row) => ({
     label: toLabel(row),
     optionText: formatAnswer(row.questionType as QuestionType, fromAnswerColumns(row), optionText),
-    correct: row.questionStatus === "ended" && row.correctOptionId !== null ? row.optionId === row.correctOptionId : null,
+    correct: correctness({ ...row, status: row.questionStatus }, optionText.idsOf(row.questionId), fromAnswerColumns(row)),
     questionPosition: row.questionPosition,
     questionText: row.questionText,
   }));

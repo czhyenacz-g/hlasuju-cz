@@ -303,7 +303,7 @@ const GRID_COLUMNS_CLASS: Record<number, string> = {
 };
 
 /** Výsledky na plátno podle typu otázky (stejné i pro slajd výsledků). */
-function SlideResults({ question, moderatorToken }: { question: ModeratorQuestionView; moderatorToken: string }) {
+function SlideResults({ question, moderatorToken, columns = false }: { question: ModeratorQuestionView; moderatorToken: string; columns?: boolean }) {
   return (
     <QuestionResults
       question={question}
@@ -312,6 +312,8 @@ function SlideResults({ question, moderatorToken }: { question: ModeratorQuestio
       // Vyhodnocení až po uzavření otázky — během odpovídání (i po
       // znovuotevření) se správná odpověď na plátně neukáže.
       correctOptionId={question.status === "ended" ? question.correctOptionId : null}
+      correctAnswer={question.status === "ended" ? question.correctAnswer : null}
+      columns={columns}
       pinFitHeight="max(16rem, 100vh - 24rem)"
       large
     />
@@ -328,6 +330,17 @@ function AnswerPrompt({ slide }: { slide: ModeratorQuestionView }) {
           {[1, 2, 3, 4, 5].map((star) => (
             <Star key={star} filled className="h-14 w-14 lg:h-20 lg:w-20" />
           ))}
+        </div>
+      )}
+      {slide.questionType === "number" && (
+        <div className="mx-auto mb-6 max-w-3xl">
+          <div className="relative h-4 rounded-full bg-brand-light">
+            <span className="absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-brand bg-white shadow-soft" />
+          </div>
+          <div className="mt-3 flex justify-between text-3xl font-bold tabular-nums text-brand-dark lg:text-5xl">
+            <span>{settings.numberMin}</span>
+            <span>{settings.numberMax}</span>
+          </div>
         </div>
       )}
       {slide.questionType === "scale" && (
@@ -362,19 +375,22 @@ function QuestionSlide({ slide, moderatorToken, showResults }: { slide: Moderato
   const columns = STACKED_OPTION_COLUMNS[slide.options.length] ?? 5;
   // Dva řádky odpovědí = menší obrázky, aby se vše vešlo i na 1280×720.
   const twoRows = Math.ceil(slide.options.length / columns) > 1;
+  // Hodně odpovědí bez obrázku vedle: mřížka (otázka) a sloupce (výsledky), ať se vše vejde.
+  const dense = slide.options.length >= 5;
+  const wide = !hasImages || stacked;
   const answers = showResults ? (
     <>
-      <SlideResults question={slide} moderatorToken={moderatorToken} />
+      <SlideResults question={slide} moderatorToken={moderatorToken} columns={wide} />
       <FastestList fastest={slide.fastest} />
     </>
   ) : !hasOptions(slide.questionType) ? (
     <AnswerPrompt slide={slide} />
   ) : (
-    <ol className={stacked ? `grid gap-3 sm:grid-cols-2 ${GRID_COLUMNS_CLASS[columns]}` : "flex flex-col gap-3 lg:gap-4"}>
+    <ol className={stacked ? `grid gap-3 sm:grid-cols-2 ${GRID_COLUMNS_CLASS[columns]}` : dense && !hasImages ? "grid gap-3 lg:grid-cols-2 lg:gap-4" : `flex flex-col ${dense ? "gap-2 lg:gap-3" : "gap-3 lg:gap-4"}`}>
       {slide.options.map((option, index) => (
         <li
           key={option.id}
-          className={`flex items-center gap-4 rounded-2xl border-2 border-gray-200 bg-white/80 px-5 lg:px-6 ${stacked && twoRows ? "py-2 lg:py-2.5" : "py-3 lg:py-4"}`}
+          className={`flex items-center gap-4 rounded-2xl border-2 border-gray-200 bg-white/80 px-5 lg:px-6 ${(stacked && twoRows) || dense ? "py-2 lg:py-2.5" : "py-3 lg:py-4"}`}
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-xl font-bold text-white lg:h-12 lg:w-12 lg:text-2xl">
             {/* U řazení bez písmen — pořadí na plátně není pořadí odpovědi. */}
@@ -383,7 +399,7 @@ function QuestionSlide({ slide, moderatorToken, showResults }: { slide: Moderato
           <span
             className={`min-w-0 break-words text-2xl font-medium ${
               // Ve 4–5 sloupcích je odpověď úzká — menší písmo, ať se slova nelámou.
-              stacked && columns >= 4 ? "xl:text-3xl" : hasImages ? "lg:text-3xl" : "lg:text-4xl"
+              stacked && columns >= 4 ? "xl:text-3xl" : hasImages ? (dense ? "lg:text-2xl" : "lg:text-3xl") : dense ? "lg:text-3xl" : "lg:text-4xl"
             }`}
           >
             {option.text}
@@ -503,7 +519,7 @@ function ResultsSlide({ slide, poll, moderatorToken }: { slide: ModeratorQuestio
   } else {
     content = (
       <div className="flex flex-col gap-4">
-        <SlideResults question={question} moderatorToken={moderatorToken} />
+        <SlideResults question={question} moderatorToken={moderatorToken} columns />
         <FastestList fastest={question.fastest} />
       </div>
     );

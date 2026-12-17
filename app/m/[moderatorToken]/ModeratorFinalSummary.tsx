@@ -218,6 +218,7 @@ function QuestionResultCard({ question, index, moderatorToken }: { question: Mod
           answersBase={`/api/polls/moderator/${moderatorToken}/answers?`}
           imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`}
           correctOptionId={question.status === "ended" ? question.correctOptionId : null}
+          correctAnswer={question.status === "ended" ? question.correctAnswer : null}
         />
       </div>
       <p className="mt-2 text-sm text-gray-500">

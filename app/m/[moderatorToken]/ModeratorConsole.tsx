@@ -8,6 +8,7 @@ import QrCode from "../../../components/QrCode.tsx";
 import { QuestionImages } from "../../../components/QuestionImage.tsx";
 import QuestionLink from "../../../components/QuestionLink.tsx";
 import QuestionResults from "../../../components/question-types/QuestionResults.tsx";
+import { correctOptionIdsOf, describeCorrectAnswer } from "../../../lib/polls/question-types/correct.ts";
 import SlideBody from "../../../components/SlideBody.tsx";
 import AlphegaAffiliateBanner from "../../../components/AlphegaAffiliateBanner.tsx";
 import PresentationView from "./PresentationView.tsx";
@@ -448,7 +449,9 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
                   <span className="flex-1">
                     {option.text}
                     {/* Jen pro moderátora — účastníci a plátno ji uvidí až po ukončení otázky. */}
-                    {option.id === question.correctOptionId && <span className="ml-2 text-sm font-semibold text-emerald-700">✓ správná</span>}
+                    {correctOptionIdsOf({ ...question, optionIds: question.options.map((o) => o.id) }).includes(option.id) && (
+                      <span className="ml-2 text-sm font-semibold text-emerald-700">✓ správná</span>
+                    )}
                   </span>
                   {question.status !== "prepared" && question.questionType !== "ranking" && <span className="text-sm text-gray-500">{option.votes}</span>}
                 </li>
@@ -456,6 +459,11 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
             </ul>
           )}
 
+          {question.kind === "question" && question.questionType !== "single" && question.questionType !== "multiple" && question.correctAnswer && (
+            <p className="mt-3 text-sm font-semibold text-emerald-700">
+              ✓ Správně: {describeCorrectAnswer({ ...question, optionIds: question.options.map((o) => o.id) }, (id) => question.options.find((o) => o.id === id)?.text)}
+            </p>
+          )}
           {question.kind === "question" && question.status !== "prepared" && question.questionType !== "single" && question.questionType !== "multiple" && (
             <div className="mt-4">
               <QuestionResults
@@ -463,6 +471,7 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
                 question={question}
                 answersBase={`/api/polls/moderator/${moderatorToken}/answers?`}
                 imageProxyBase={`/api/polls/moderator/${moderatorToken}/question-image?`}
+                correctAnswer={question.correctAnswer}
               />
             </div>
           )}

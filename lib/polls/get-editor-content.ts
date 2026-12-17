@@ -90,6 +90,7 @@ export async function getEditorContent(moderatorToken: string): Promise<EditorCo
         link: toQuestionLink(row),
         options: optionsByQuestion.get(row.id) ?? [],
         correctOptionId: row.correctOptionId,
+        correctAnswer: row.correctAnswer,
       };
     }),
   };

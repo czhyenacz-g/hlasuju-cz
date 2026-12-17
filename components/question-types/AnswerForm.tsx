@@ -37,6 +37,8 @@ export default function AnswerForm(props: AnswerFormProps) {
       return <ScaleAnswer {...props} />;
     case "pin_on_image":
       return <PinAnswer {...props} />;
+    case "number":
+      return <NumberAnswer {...props} />;
     default:
       return <SingleAnswer {...props} />;
   }
@@ -220,6 +222,57 @@ function ScaleAnswer({ question, disabled, onSubmit }: AnswerFormProps) {
         </div>
         <ScaleLabels min={scaleMin} max={scaleMax} minLabel={minLabel} maxLabel={maxLabel} className="mt-2 text-sm" />
       </fieldset>
+    </SubmitFrame>
+  );
+}
+
+/** Číslo z rozmezí: posuvník i pole pro přesné číslo. Bez výchozí hodnoty — nic se neodešle omylem. */
+function NumberAnswer({ question, disabled, onSubmit }: AnswerFormProps) {
+  const { numberMin, numberMax } = settingsOf(question);
+  const [value, setValue] = useState<number | null>(null);
+  const [text, setText] = useState("");
+  const middle = Math.round((numberMin + numberMax) / 2);
+  function fromText(raw: string) {
+    const next = raw.replace(/[^\d-]/g, "").slice(0, 12);
+    setText(next);
+    setValue(/^-?\d+$/.test(next) ? Number(next) : null);
+  }
+  return (
+    <SubmitFrame question={question} answer={{ value }} disabled={disabled} onSubmit={onSubmit} hint={`Celé číslo od ${numberMin} do ${numberMax}.`}>
+      <div className="flex flex-col gap-4">
+        <label className="flex flex-col items-center gap-1.5">
+          <span className="text-sm font-medium text-gray-700">Vaše odpověď</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={text}
+            disabled={disabled}
+            onChange={(event) => fromText(event.target.value)}
+            placeholder={String(middle)}
+            className="w-44 rounded-2xl border-2 border-gray-200 bg-white px-4 py-3 text-center text-3xl font-bold tabular-nums text-gray-900 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10"
+          />
+        </label>
+        <div>
+          <input
+            type="range"
+            min={numberMin}
+            max={numberMax}
+            step={1}
+            value={value ?? middle}
+            disabled={disabled}
+            aria-label={`Posuvník od ${numberMin} do ${numberMax}`}
+            onChange={(event) => {
+              setValue(Number(event.target.value));
+              setText(event.target.value);
+            }}
+            className={`h-10 w-full cursor-pointer accent-brand ${value === null ? "opacity-60" : ""}`}
+          />
+          <div aria-hidden="true" className="flex justify-between text-sm font-semibold text-gray-600">
+            <span>{numberMin}</span>
+            <span>{numberMax}</span>
+          </div>
+        </div>
+      </div>
     </SubmitFrame>
   );
 }

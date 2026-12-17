@@ -84,11 +84,12 @@ export default function OpenAnswers({ endpoint, total, large = false }: { endpoi
       </p>
 
       {rows.length > 0 && (
-        <ul className={`mt-3 flex flex-col ${large ? "gap-4" : "gap-3"}`}>
+        // Na plátně dlaždice ve sloupcích (víc odpovědí najednou), jinak seznam.
+        <ul className={large ? "mt-3 gap-4 [column-fill:balance] lg:columns-2 xl:columns-3" : "mt-3 flex flex-col gap-3"}>
           {rows.map((row) => (
             <li
               key={row.id}
-              className={`rounded-xl border border-l-4 border-gray-200 border-l-brand bg-white text-gray-900 ${large ? "px-6 py-4 text-2xl lg:text-3xl" : "px-4 py-3"}`}
+              className={`rounded-xl border border-l-4 border-gray-200 border-l-brand bg-white text-gray-900 ${large ? "mb-4 break-inside-avoid px-5 py-4 text-xl lg:text-2xl" : "px-4 py-3"}`}
             >
               {row.label && <p className="mb-1 text-sm font-semibold text-gray-600">{row.label}</p>}
               <p dir="auto" className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">

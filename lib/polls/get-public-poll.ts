@@ -87,7 +87,10 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
         images: toQuestionImages(question),
         link: toPublicLink(toQuestionLink(question)),
         options: questionOptions,
+        questionType: question.questionType as QuestionType,
+        settings: question.settings,
         correctOptionId: question.correctOptionId,
+        correctAnswer: question.correctAnswer,
       };
     }
   }

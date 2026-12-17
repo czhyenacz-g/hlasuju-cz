@@ -10,6 +10,8 @@ export type ResolvedSettings = {
   minLabel: string;
   maxLabel: string;
   maxPoints: number;
+  numberMin: number;
+  numberMax: number;
 };
 
 /** Uložené nastavení doplněné o výchozí hodnoty. Hvězdičky jsou pevně 1–5. */
@@ -24,6 +26,8 @@ export function resolveSettings(type: QuestionType, settings: QuestionSettings |
     minLabel: s.minLabel ?? "",
     maxLabel: s.maxLabel ?? "",
     maxPoints: s.maxPoints ?? 1,
+    numberMin: s.numberMin ?? 0,
+    numberMax: s.numberMax ?? 100,
   };
 }
 
@@ -79,6 +83,14 @@ export function validateSettings(type: QuestionType, raw: unknown, optionCount: 
       const maxPoints = integerBetween(s.maxPoints, 1, 1, LIMITS.MAX_PIN_POINTS);
       if (maxPoints === null) return { ok: false, error: `počet bodů musí být 1–${LIMITS.MAX_PIN_POINTS}.` };
       return { ok: true, value: { maxPoints } };
+    }
+    case "number": {
+      const limit = LIMITS.MAX_NUMBER_ABS;
+      const numberMin = integerBetween(s.numberMin, 0, -limit, limit);
+      const numberMax = integerBetween(s.numberMax, 100, -limit, limit);
+      if (numberMin === null || numberMax === null) return { ok: false, error: "rozmezí musí být z celých čísel (nejvýš miliarda)." };
+      if (numberMin >= numberMax) return { ok: false, error: "rozmezí: „od“ musí být menší než „do“." };
+      return { ok: true, value: { numberMin, numberMax } };
     }
     default:
       return { ok: true, value: null };

@@ -220,6 +220,7 @@ function ResultsStep({
           answersBase={`/api/polls/public/${publicCode}/answers?participantId=${encodeURIComponent(participantId ?? "")}&`}
           myAnswer={question.participantAnswer}
           correctOptionId={closed ? question.correctOptionId : null}
+          correctAnswer={closed ? question.correctAnswer : null}
         />
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500">

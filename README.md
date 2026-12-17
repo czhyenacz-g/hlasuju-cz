@@ -56,7 +56,9 @@ Hlasování automaticky "vyprší" 30 dní po vytvoření (respektuje se při
 ## Typy hlasování
 
 Jedna možnost, více možností, otevřená otázka, seřazení preferencí,
-hvězdičky, škála a bod v obrázku. Datový model, pravidla, výpočty
+hvězdičky, škála, bod v obrázku a číslo z rozmezí. Správnou odpověď
+(body do žebříčku kvízu) lze kromě jedné možnosti nastavit i u více
+možností, seřazení, bodu v obrázku a čísla. Datový model, pravidla, výpočty
 a exporty popisuje [docs/typy-hlasovani.md](docs/typy-hlasovani.md).
 
 ## Hlasovací semafor

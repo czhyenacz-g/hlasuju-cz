@@ -1,5 +1,5 @@
 import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
-import type { PinPoint, QuestionSettings } from "../lib/polls/types.ts";
+import type { CorrectAnswer, PinPoint, QuestionSettings } from "../lib/polls/types.ts";
 
 // Nejjednodušší schéma, které pokrývá zadání: poll -> otázky -> možnosti,
 // hlasy zvlášť (1:N na otázku, ne sloupec navíc na option) — viz zadání.
@@ -111,6 +111,11 @@ export const questions = pgTable(
     // Nastavení podle typu (min/max výběrů, délka textu, rozsah škály, počet
     // bodů). NULL = typ nastavení nemá nebo platí výchozí (settings.ts).
     settings: jsonb("settings").$type<QuestionSettings>(),
+    // Správná odpověď ostatních typů (u „jedné možnosti“ zůstává
+    // correct_option_id): více možností = pořadí správných možností,
+    // seřazení = pořadí v editoru, bod v obrázku = obdélník, číslo =
+    // interval. NULL = bez správné odpovědi. Viz question-types/correct.ts.
+    correctAnswer: jsonb("correct_answer").$type<CorrectAnswer>(),
     body: varchar("body", { length: 2000 }),
     // Záměrně bez .references() (smazání otázky nesmí smazat slajd; editor
     // chybějící vazbu označí). Jen otázka téhož hlasování.

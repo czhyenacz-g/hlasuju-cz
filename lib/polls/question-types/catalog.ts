@@ -9,6 +9,7 @@ export const QUESTION_TYPES: { type: QuestionType; label: string; hint: string }
   { type: "rating", label: "Hodnocení hvězdičkami", hint: "Hodnocení 1 až 5 hvězdiček." },
   { type: "scale", label: "Hodnoticí škála", hint: "Číslo na škále, třeba od 0 do 10." },
   { type: "pin_on_image", label: "Bod v obrázku", hint: "Odpovězte kliknutím do obrázku." },
+  { type: "number", label: "Číslo z rozmezí", hint: "Odhad čísla, třeba od 5 do 400." },
 ];
 
 export const QUESTION_TYPE_LABEL = Object.fromEntries(QUESTION_TYPES.map((item) => [item.type, item.label])) as Record<QuestionType, string>;

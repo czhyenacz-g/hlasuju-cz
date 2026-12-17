@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import TypeSample from "../../components/question-types/TypeSample.tsx";
+import { IntField } from "./CorrectAnswerFields.tsx";
 import { LIMITS } from "../../lib/polls/limits.ts";
 import { QUESTION_TYPES } from "../../lib/polls/question-types/catalog.ts";
 import { resolveSettings } from "../../lib/polls/question-types/settings.ts";
@@ -205,6 +206,20 @@ export function QuestionTypeSettings({
             ))}
           </select>
         </label>
+      );
+
+    case "number":
+      return (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-gray-700">Rozmezí odpovědi (celá čísla)</span>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
+            <span>od</span>
+            <IntField label="Nejmenší číslo" value={settings.numberMin ?? s.numberMin} onChange={(numberMin) => numberMin !== null && set({ numberMin })} />
+            <span>do</span>
+            <IntField label="Největší číslo" value={settings.numberMax ?? s.numberMax} onChange={(numberMax) => numberMax !== null && set({ numberMax })} />
+          </div>
+          <span className="text-xs text-gray-600">Účastník zadá číslo posuvníkem nebo ho napíše.</span>
+        </div>
       );
 
     default:

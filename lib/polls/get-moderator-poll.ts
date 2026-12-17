@@ -3,7 +3,9 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { participants, polls, questions, votes } from "../../db/schema.ts";
 import { closeIfPastDeadline } from "./end-poll.ts";
-import { computeLeaderboard } from "./leaderboard.ts";
+import { computeLeaderboard, isVoteCorrect, type LeaderboardSlide } from "./leaderboard.ts";
+import { fromAnswerColumns } from "./question-types/answers.ts";
+import { isScored } from "./question-types/correct.ts";
 import { LIMITS } from "./limits.ts";
 import { questionMediaColumns, timerColumns, toBackgroundImage, toQuestionImages, toQuestionLink, toTimer } from "./question-media.ts";
 import { loadQuestionResults, questionTypeColumns } from "./question-types/load-results.ts";
@@ -68,7 +70,22 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
 
   const resultsByQuestion = await loadQuestionResults(questionRows);
 
-  const { leaderboardFor, fastestFor } = await loadLeaderboards(poll.id, poll.requireParticipantName, questionRows);
+  // Pořadí možností (seřazení, více možností) pro vyhodnocení správnosti.
+  const optionIdsByQuestion = new Map<number, number[]>();
+  for (const [questionId, loaded] of resultsByQuestion) optionIdsByQuestion.set(questionId, loaded.options.map((option) => option.id));
+  const slides: LeaderboardSlide[] = questionRows.map((q) => ({
+    id: q.id,
+    kind: q.kind as ModeratorQuestionView["kind"],
+    position: q.position,
+    status: q.status as ModeratorQuestionView["status"],
+    correctOptionId: q.correctOptionId,
+    points: q.points,
+    speedBonus: q.speedBonus,
+    questionType: q.questionType as ModeratorQuestionView["questionType"],
+    correctAnswer: q.correctAnswer,
+    optionIds: optionIdsByQuestion.get(q.id) ?? [],
+  }));
+  const { leaderboardFor, fastestFor, correctCountFor } = await loadLeaderboards(poll.id, poll.requireParticipantName, slides);
 
   const questionViews: ModeratorQuestionView[] = questionRows.map((q) => {
     const loaded = resultsByQuestion.get(q.id)!;
@@ -88,13 +105,15 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
       // Jen právě promítaný slajd se zapnutým „Zobrazovat čas“.
       timer: q.showTimer && poll.activeQuestionId === q.id ? toTimer(q) : null,
       leaderboard: q.kind === "leaderboard" ? leaderboardFor(q.position) : null,
-      fastest: q.speedBonus && q.status === "ended" && q.correctOptionId !== null ? fastestFor(q.id, q.correctOptionId) : null,
+      fastest: q.speedBonus && q.status === "ended" ? fastestFor(q.id) : null,
       position: q.position,
       status: q.status as ModeratorQuestionView["status"],
       images: toQuestionImages(q),
       link: toQuestionLink(q),
       options: loaded.options,
       correctOptionId: q.correctOptionId,
+      correctAnswer: q.correctAnswer,
+      correctCount: correctCountFor(q.id),
       totalVotes: loaded.respondents,
     };
   });
@@ -138,25 +157,42 @@ export async function getModeratorPoll(moderatorToken: string): Promise<Moderato
   };
 }
 
-type SlideRow = { id: number; kind: string; position: number; status: string; correctOptionId: number | null; points: number; speedBonus: boolean };
-
 /**
  * Žebříčky slajdů „leaderboard“ — počítá se jen, když prezentace nějaký
  * má. Štítky jako v detailu odpovědí: jméno (u shodných jmen „Anna (2)“),
  * jinak „Anonymní účastník N“ podle pořadí prvního hlasu.
  */
-async function loadLeaderboards(pollId: number, named: boolean, slides: SlideRow[]) {
-  const needed = slides.some((slide) => slide.kind === "leaderboard" || (slide.speedBonus && slide.status === "ended"));
-  if (!needed) return { leaderboardFor: () => null, fastestFor: () => null };
+async function loadLeaderboards(pollId: number, named: boolean, slides: LeaderboardSlide[]) {
+  const scored = slides.filter((slide) => slide.kind === "question" && isScored({ questionType: slide.questionType ?? "single", correctOptionId: slide.correctOptionId, correctAnswer: slide.correctAnswer ?? null }));
+  // Hlasy se načtou jen kvůli žebříčku, bonusu nebo počtu správných odpovědí.
+  const needed = scored.length > 0 || slides.some((slide) => slide.kind === "leaderboard");
+  if (!needed) return { leaderboardFor: () => null, fastestFor: () => null, correctCountFor: () => null };
   const db = getDb();
 
-  const voteRows = await db
-    .select({ participantId: votes.participantId, questionId: votes.questionId, optionId: votes.optionId, createdAt: votes.createdAt })
+  const rawVotes = await db
+    .select({
+      participantId: votes.participantId,
+      questionId: votes.questionId,
+      optionId: votes.optionId,
+      answerOptionIds: votes.answerOptionIds,
+      answerText: votes.answerText,
+      answerValue: votes.answerValue,
+      answerPoints: votes.answerPoints,
+      createdAt: votes.createdAt,
+    })
     .from(votes)
     .innerJoin(questions, eq(votes.questionId, questions.id))
     .where(eq(questions.pollId, pollId))
     // Pořadí zápisu na serveru — určuje bonus za rychlost (leaderboard.ts).
     .orderBy(votes.createdAt, votes.id);
+  const voteRows = rawVotes.map((row) => ({ participantId: row.participantId, questionId: row.questionId, optionId: row.optionId, answer: fromAnswerColumns(row) }));
+  const slideById = new Map(slides.map((slide) => [slide.id, slide]));
+  const correctVotes = new Map<number, typeof voteRows>();
+  for (const slide of scored) correctVotes.set(slide.id, []);
+  for (const vote of voteRows) {
+    const slide = slideById.get(vote.questionId);
+    if (slide && correctVotes.has(slide.id) && isVoteCorrect(slide, vote)) correctVotes.get(slide.id)!.push(vote);
+  }
   const nameRows = named
     ? await db
         .select({ participantId: participants.participantId, name: participants.name })
@@ -180,13 +216,12 @@ async function loadLeaderboards(pollId: number, named: boolean, slides: SlideRow
     return group.length > 1 ? `${name} (${group.indexOf(participantId) + 1})` : name;
   };
 
-  const typedSlides = slides.map((slide) => ({ ...slide, kind: slide.kind as ModeratorQuestionView["kind"], status: slide.status as ModeratorQuestionView["status"] }));
   return {
-    leaderboardFor: (position: number) => computeLeaderboard(typedSlides, position, voteRows, labelFor, [...names.keys()]),
+    leaderboardFor: (position: number) => computeLeaderboard(slides, position, voteRows, labelFor, [...names.keys()]),
     // Kdo dostal bonus za rychlost (pro slajd výsledků a konzoli).
-    fastestFor: (questionId: number, correctOptionId: number) =>
-      voteRows
-        .filter((vote) => vote.questionId === questionId && vote.optionId === correctOptionId)
+    correctCountFor: (questionId: number) => correctVotes.get(questionId)?.length ?? null,
+    fastestFor: (questionId: number) =>
+      (correctVotes.get(questionId) ?? [])
         .slice(0, LIMITS.SPEED_BONUS.length)
         .map((vote, index) => ({ label: labelFor(vote.participantId), bonus: LIMITS.SPEED_BONUS[index] })),
   };

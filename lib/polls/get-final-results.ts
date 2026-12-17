@@ -108,6 +108,7 @@ export async function getFinalResults(publicCode: string, participantId: string 
       link: toPublicLink(toQuestionLink(q)),
       options: loaded.options,
       correctOptionId: live ? null : q.correctOptionId,
+      correctAnswer: live ? null : q.correctAnswer,
       totalVotes: loaded.respondents,
       participantSelectedOptionId: answer && "optionId" in answer ? answer.optionId : null,
     };
