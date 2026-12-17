@@ -19,6 +19,7 @@ import { SLIDE_KIND_BADGE, SLIDE_KIND_ICON, SLIDE_KIND_LABEL, slideTitle } from 
 import { hasOptions, QUESTION_TYPE_LABEL } from "../../../lib/polls/question-types/catalog.ts";
 import { describeSettings } from "../../../lib/polls/question-types/describe.ts";
 import type { ModeratorPollView } from "../../../lib/polls/types.ts";
+import { Icon } from "../../../components/Icon.tsx";
 
 const LETTERS = "ABCDEFGHIJ";
 
@@ -355,7 +356,7 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
               title="Smaže odpovědi, body i jména a vrátí prezentaci do stavu před prvním spuštěním"
               className="rounded-xl border-2 border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-800 hover:border-red-300 hover:text-red-700 disabled:opacity-60"
             >
-              {resetting ? "Nuluji…" : "↺ Znovu od začátku"}
+              <span className="inline-flex items-center gap-1.5"><Icon name="rotate" />{resetting ? "Nuluji…" : "Znovu od začátku"}</span>
             </button>
           )}
           <button
@@ -364,7 +365,7 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
             disabled={!question}
             className="rounded-xl bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-gray-700 disabled:opacity-50"
           >
-            ▶ Promítat
+            <span className="inline-flex items-center gap-1.5"><Icon name="play" className="h-3.5 w-3.5" />Promítat</span>
           </button>
         </div>
       </div>
@@ -383,14 +384,14 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
             onClick={copyLink}
             className="rounded-xl border-2 border-gray-200 px-5 py-2.5 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
           >
-            {copyLabel}
+            <span className="inline-flex items-center gap-1.5"><Icon name={copyLabel === "Kopírovat odkaz" ? "link" : "check"} />{copyLabel}</span>
           </button>
           <button
             type="button"
             onClick={() => setShowQr((v) => !v)}
             className="rounded-xl border-2 border-gray-200 px-5 py-2.5 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
           >
-            {showQr ? "Skrýt QR" : "Zobrazit QR"}
+            <span className="inline-flex items-center gap-1.5"><Icon name="qr" />{showQr ? "Skrýt QR" : "QR kód"}</span>
           </button>
         </div>
 
@@ -490,18 +491,22 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
               type="button"
               onClick={() => setCursorId(poll.questions[cursorIndex - 1]?.id ?? question.id)}
               disabled={cursorIndex === 0}
-              className="rounded-xl border-2 border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 disabled:opacity-30"
+              className="flex h-11 w-12 items-center justify-center rounded-xl border-2 border-gray-200 text-gray-700 disabled:opacity-30"
+              aria-label="Předchozí slajd"
+              title="Předchozí slajd"
             >
-              ← Předchozí
+              <Icon name="arrowLeft" />
             </button>
             {question.kind === "question" && <PrimaryQuestionAction question={question} pending={actionPending} onAction={runAction} />}
             <button
               type="button"
               onClick={() => setCursorId(poll.questions[cursorIndex + 1]?.id ?? question.id)}
               disabled={cursorIndex === poll.questions.length - 1}
-              className="rounded-xl border-2 border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 disabled:opacity-30"
+              className="flex h-11 w-12 items-center justify-center rounded-xl border-2 border-gray-200 text-gray-700 disabled:opacity-30"
+              aria-label="Další slajd"
+              title="Další slajd"
             >
-              Další →
+              <Icon name="arrowRight" />
             </button>
             <button
               type="button"
@@ -509,7 +514,7 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
               className="rounded-xl border-2 border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:border-brand hover:text-brand"
               title="Promítne tento slajd účastníkům i na plátno (otázka se otevře)"
             >
-              Promítat od tohoto slajdu
+              <span className="inline-flex items-center gap-1.5"><Icon name="play" className="h-3.5 w-3.5" />Promítat od tohoto slajdu</span>
             </button>
           </div>
 

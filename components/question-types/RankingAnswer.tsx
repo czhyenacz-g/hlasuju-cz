@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { shuffle, dropIndex, moveItem } from "../../lib/polls/question-types/ordering.ts";
 import { SubmitFrame, type AnswerFormProps } from "./AnswerForm.tsx";
+import { Icon } from "../Icon.tsx";
 
 type Drag = { id: number; from: number; to: number; startY: number; offset: number; size: number; centers: number[] };
 
@@ -135,7 +136,7 @@ export default function RankingAnswer({ question, disabled, compact, onSubmit }:
               </button>
               <span className={`min-w-0 flex-1 break-words py-2 font-semibold text-gray-900 ${compact ? "" : "text-lg"}`}>{textOf(id)}</span>
               <button type="button" data-control="up" onClick={() => move(id, index - 1, "up")} disabled={disabled || index === 0} aria-label={`Posunout nahoru: ${textOf(id)}`} className={arrowClass}>
-                ↑
+                <Icon name="arrowUp" className="h-5 w-5" />
               </button>
               <button
                 type="button"
@@ -145,7 +146,7 @@ export default function RankingAnswer({ question, disabled, compact, onSubmit }:
                 aria-label={`Posunout dolů: ${textOf(id)}`}
                 className={arrowClass}
               >
-                ↓
+                <Icon name="arrowDown" className="h-5 w-5" />
               </button>
             </li>
           );

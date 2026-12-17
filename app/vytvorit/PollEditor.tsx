@@ -17,6 +17,7 @@ import type { EditorContent, EditorQuestion, QuestionImage } from "../../lib/pol
 import { QuestionTypePicker, QuestionTypeSettings } from "./QuestionTypeFields.tsx";
 import { CorrectAnswerFields } from "./CorrectAnswerFields.tsx";
 import { validateCorrectAnswer } from "../../lib/polls/question-types/correct.ts";
+import { Icon } from "../../components/Icon.tsx";
 
 type OptionDraft = { key: string; id?: number; text: string };
 type ImageDraft =
@@ -1020,7 +1021,7 @@ function QuestionCard({
   onMoveUp: () => void;
   onMoveDown: () => void;
 }) {
-  const actionClass = "rounded-lg px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-30";
+  const actionClass = "flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-30";
   const linkProblem = question.kind === "results" ? resultsLinkProblem(question, all) : null;
   const summary = slideSummary(question, all);
 
@@ -1037,7 +1038,7 @@ function QuestionCard({
             <span className="hidden sm:inline">{SLIDE_KIND_LABEL[question.kind]}</span>
           </span>
         )}
-        <button type="button" onClick={onToggle} className="min-w-0 flex-1 text-left" aria-expanded={question.expanded}>
+        <button type="button" onClick={onToggle} className="min-w-[10rem] flex-1 basis-40 text-left" aria-expanded={question.expanded}>
           <span className="block truncate font-semibold text-gray-900">{summary.title}</span>
           <span className={`block truncate text-xs ${linkProblem ? "font-semibold text-red-600" : "text-gray-500"}`}>
             {linkProblem ? `⚠ ${linkProblem}` : summary.detail}
@@ -1051,25 +1052,30 @@ function QuestionCard({
         <div className="flex flex-wrap items-center gap-1">
           {!single && (
             <>
-            <button type="button" onClick={onMoveUp} disabled={disabled || index === 0} className={actionClass} aria-label="Posunout nahoru">
-              ↑
+            <button type="button" onClick={onMoveUp} disabled={disabled || index === 0} className={actionClass} aria-label="Posunout nahoru" title="Posunout nahoru">
+              <Icon name="arrowUp" />
             </button>
-            <button type="button" onClick={onMoveDown} disabled={disabled || index === total - 1} className={actionClass} aria-label="Posunout dolů">
-              ↓
+            <button type="button" onClick={onMoveDown} disabled={disabled || index === total - 1} className={actionClass} aria-label="Posunout dolů" title="Posunout dolů">
+              <Icon name="arrowDown" />
             </button>
-            <button type="button" onClick={onDuplicate} disabled={disabled} className={actionClass}>
-              Duplikovat
+            <button type="button" onClick={onDuplicate} disabled={disabled} className={actionClass} aria-label="Duplikovat" title="Duplikovat">
+              <Icon name="copy" />
             </button>
             {!question.locked && (
-              <button type="button" onClick={onRemove} disabled={disabled || total <= 1} className={`${actionClass} text-red-600 hover:text-red-700`}>
-                Odstranit
+              <button type="button" onClick={onRemove} disabled={disabled || total <= 1} className={`${actionClass} text-red-600 hover:bg-red-50 hover:text-red-700`} aria-label="Odstranit" title="Odstranit">
+                <Icon name="trash" />
               </button>
             )}
             </>
           )}
-          <button type="button" onClick={onToggle} className="rounded-lg px-2 py-1 text-sm font-semibold text-brand hover:bg-brand/5">
-            {question.expanded ? "Sbalit" : question.locked ? "Zobrazit" : "Upravit"}
-          </button>
+          {(() => {
+            const label = question.expanded ? "Sbalit" : question.locked ? "Zobrazit" : "Upravit";
+            return (
+              <button type="button" onClick={onToggle} className="flex h-9 w-9 items-center justify-center rounded-lg text-brand hover:bg-brand/5" aria-label={label} title={label}>
+                <Icon name={question.expanded ? "chevronUp" : question.locked ? "eye" : "pencil"} />
+              </button>
+            );
+          })()}
         </div>
       </div>
 
@@ -1184,10 +1190,11 @@ function QuestionCard({
                       type="button"
                       onClick={() => onUpdateOptions((options) => (options.length > LIMITS.MIN_OPTIONS ? options.filter((o) => o.key !== option.key) : options))}
                       disabled={question.options.length <= LIMITS.MIN_OPTIONS}
-                      className="shrink-0 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-30"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-30"
                       aria-label={`Odstranit odpověď ${LETTERS[optionIndex]}`}
+                      title="Odstranit odpověď"
                     >
-                      ✕
+                      <Icon name="trash" />
                     </button>
                   </div>
                 ))}
@@ -1442,17 +1449,21 @@ function ImageField({
                     replaceRef.current?.click();
                   }}
                   disabled={disabled || !imagesEnabled}
-                  className="rounded-lg px-2 py-1 text-sm font-semibold text-gray-700 hover:bg-white hover:text-brand disabled:opacity-50"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-700 hover:bg-white hover:text-brand disabled:opacity-50"
+                  aria-label="Nahradit obrázek"
+                  title="Nahradit obrázek"
                 >
-                  Nahradit
+                  <Icon name="upload" />
                 </button>
                 <button
                   type="button"
                   onClick={() => actions.remove(item.key)}
                   disabled={disabled}
-                  className="rounded-lg px-2 py-1 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-50"
+                  aria-label="Odebrat obrázek"
+                  title="Odebrat obrázek"
                 >
-                  Odebrat
+                  <Icon name="trash" />
                 </button>
               </div>
               <label className="flex flex-col gap-1">
@@ -1914,8 +1925,8 @@ function BackgroundField({
             {previewUrl ? "Nahradit" : "+ Vybrat obrázek"}
           </button>
           {previewUrl && (
-            <button type="button" onClick={onRemove} disabled={disabled} className="rounded-xl px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">
-              Odebrat
+            <button type="button" onClick={onRemove} disabled={disabled} className="flex h-9 w-9 items-center justify-center rounded-xl text-red-600 hover:bg-red-50 disabled:opacity-50" aria-label="Odebrat obrázek" title="Odebrat obrázek">
+              <Icon name="trash" />
             </button>
           )}
         </div>

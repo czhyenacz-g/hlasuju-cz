@@ -10,6 +10,7 @@ import { overallSuccess, questionSuccess } from "../../../lib/polls/stats.ts";
 import { countLabel } from "../../../lib/polls/question-types/catalog.ts";
 import { embedCode } from "../../../lib/polls/embed.ts";
 import type { ModeratorPollView, ModeratorQuestionView, QuestionResponsesPage } from "../../../lib/polls/types.ts";
+import { Icon } from "../../../components/Icon.tsx";
 
 // Závěrečná obrazovka moderátora po ukončení hlasování: souhrn hned,
 // podrobné výsledky po kliknutí, individuální odpovědi až na vyžádání
@@ -132,13 +133,13 @@ export default function ModeratorFinalSummary({
             onClick={onCopyLink}
             className="rounded-xl border-2 border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
           >
-            {copyLabel}
+            <span className="inline-flex items-center gap-1.5"><Icon name={copyLabel.startsWith("Kopírovat") ? "link" : "check"} />{copyLabel}</span>
           </button>
           <a
             href={`/api/polls/moderator/${moderatorToken}/results-csv`}
             className="rounded-xl border-2 border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
           >
-            Stáhnout výsledky (CSV)
+            <span className="inline-flex items-center gap-1.5"><Icon name="download" />Výsledky (CSV)</span>
           </a>
           {poll.requireParticipantName && (
             <a
@@ -184,7 +185,7 @@ export default function ModeratorFinalSummary({
             disabled={newRunPending || resetPending}
             className="rounded-xl border-2 border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-800 hover:border-red-300 hover:text-red-700 disabled:opacity-60"
           >
-            {resetPending ? "Nuluji…" : "↺ Znovu od začátku (smazat odpovědi)"}
+            <span className="inline-flex items-center gap-1.5"><Icon name="rotate" />{resetPending ? "Nuluji…" : "Znovu od začátku (smazat odpovědi)"}</span>
           </button>
         </div>
         {newRunError && <p className="mt-2 text-sm text-red-600">{newRunError}</p>}

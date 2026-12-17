@@ -15,6 +15,7 @@ import { formatElapsed } from "../../../lib/polls/format-elapsed.ts";
 import { useElapsedSeconds } from "../../../lib/polls/use-elapsed.ts";
 import { confirmReopen, type ModeratorAction } from "./QuestionControls.tsx";
 import type { ModeratorPollView, ModeratorQuestionView } from "../../../lib/polls/types.ts";
+import { Icon } from "../../../components/Icon.tsx";
 
 const LETTERS = "ABCDEFGHIJ";
 
@@ -220,7 +221,7 @@ export default function PresentationView({
               className="rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold disabled:opacity-50"
               title="Znovu otevřít odpovídání (dosavadní odpovědi zůstanou)"
             >
-              ↺ Znovu otevřít
+              <span className="inline-flex items-center gap-1.5"><Icon name="rotate" />Znovu otevřít</span>
             </button>
           )}
           {isQuestion && (
@@ -229,8 +230,9 @@ export default function PresentationView({
               onClick={() => setResultsOverride({ slideId: slide.id, visible: !showResults })}
               className="rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold"
               title="Zobrazit/skrýt výsledky (R)"
+              aria-pressed={showResults}
             >
-              {showResults ? "Skrýt výsledky" : "Výsledky"}
+              <span className="inline-flex items-center gap-1.5"><Icon name={showResults ? "eyeOff" : "chart"} />Výsledky</span>
             </button>
           )}
           {slide.kind === "leaderboard" && leaderboardPages > 1 && (
@@ -243,23 +245,24 @@ export default function PresentationView({
               {page + 1 < leaderboardPages ? `Další místa (${page + 2}/${leaderboardPages}) ↓` : "Zpět na první místa ↑"}
             </button>
           )}
-          <button type="button" onClick={() => setShowQr(true)} className="rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold" title="QR kód (Q)">
-            QR
+          <button type="button" onClick={() => setShowQr(true)} className="flex h-9 w-10 items-center justify-center rounded-xl border border-gray-300" title="QR kód (Q)" aria-label="QR kód">
+            <Icon name="qr" />
           </button>
-          <button type="button" onClick={toggleFullscreen} className="rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold" title="Celá obrazovka (F)">
-            Celá obrazovka
+          <button type="button" onClick={toggleFullscreen} className="flex h-9 w-10 items-center justify-center rounded-xl border border-gray-300" title="Celá obrazovka (F)" aria-label="Celá obrazovka">
+            <Icon name="maximize" />
           </button>
-          <button type="button" onClick={onClose} className="rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold" title="Zpět do řízení (Esc)">
-            Zavřít
+          <button type="button" onClick={onClose} className="flex h-9 w-10 items-center justify-center rounded-xl border border-gray-300" title="Zavřít a vrátit se do řízení (Esc)" aria-label="Zavřít promítání">
+            <Icon name="x" />
           </button>
           <button
             type="button"
             onClick={() => previous && onNavigate(previous.id)}
             disabled={!previous || pending}
-            className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold disabled:opacity-30"
+            className="flex h-9 w-10 items-center justify-center rounded-xl border border-gray-300 disabled:opacity-30"
             title="Předchozí slajd (←)"
+            aria-label="Předchozí slajd"
           >
-            ← Zpět
+            <Icon name="arrowLeft" />
           </button>
           <button
             type="button"
@@ -268,7 +271,7 @@ export default function PresentationView({
             className="rounded-xl bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-30"
             title={isQuestion && slide.status === "active" ? "Uzavřít odpovídání a pokračovat (→, mezerník)" : "Další slajd (→, mezerník)"}
           >
-            Další →
+            <span className="inline-flex items-center gap-1.5">Další<Icon name="arrowRight" /></span>
           </button>
         </div>
       </footer>

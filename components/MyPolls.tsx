@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { browserStorage, forgetMyPoll, readMyPolls, type MyPoll } from "../lib/polls/my-polls.ts";
 import { votesLabel } from "./ResultsBarChart.tsx";
+import { Icon } from "./Icon.tsx";
 
 type Status = { kind: "loading" } | { kind: "missing" } | { kind: "ok"; closed: boolean; votes: number };
 
@@ -73,9 +74,11 @@ export default function MyPolls() {
                 <button
                   type="button"
                   onClick={() => forget(poll.moderatorToken)}
-                  className="inline-flex min-h-[40px] items-center rounded-xl border-2 border-gray-200 px-3 text-sm font-semibold text-gray-600 hover:border-gray-300"
+                  className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border-2 border-gray-200 text-gray-600 hover:border-red-200 hover:text-red-600"
+                  aria-label={`Odebrat ze seznamu: ${poll.question}`}
+                  title="Odebrat ze seznamu (hlasování se nesmaže)"
                 >
-                  Odebrat ze seznamu
+                  <Icon name="trash" />
                 </button>
               </div>
             </li>
