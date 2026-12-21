@@ -347,6 +347,14 @@ export default function ModeratorConsole({ moderatorToken }: { moderatorToken: s
           >
             ✎ Upravit prezentaci
           </Link>
+          <a
+            href={`/api/polls/moderator/${moderatorToken}/template-xml`}
+            download
+            title="Stáhne obsah prezentace jako XML — zálohu, kterou jde později nahrát jako šablonu na stránce Vytvořit hlasování"
+            className="rounded-xl border-2 border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
+          >
+            ⤓ Záloha (XML)
+          </a>
           {(poll.activeQuestionId !== null || poll.questions.some((q) => q.status !== "prepared")) && (
             <button
               type="button"

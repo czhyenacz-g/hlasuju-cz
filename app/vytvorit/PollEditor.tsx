@@ -17,6 +17,7 @@ import type { EditorContent, EditorQuestion, QuestionImage } from "../../lib/pol
 import { QuestionTypePicker, QuestionTypeSettings } from "./QuestionTypeFields.tsx";
 import { CorrectAnswerFields } from "./CorrectAnswerFields.tsx";
 import { validateCorrectAnswer } from "../../lib/polls/question-types/correct.ts";
+import { MAX_TEMPLATE_BYTES, parseTemplateXml, TemplateError } from "../../lib/polls/template-xml.ts";
 
 type OptionDraft = { key: string; id?: number; text: string };
 type ImageDraft =
@@ -165,6 +166,12 @@ function draftFromQuestion(question: EditorQuestion): QuestionDraft {
     linkShowDuringVoting: question.link?.showDuringVoting ?? false,
     linkOpen: Boolean(question.link),
   };
+}
+
+/** Slajd ze zálohy (XML) jako nový návrh — bez ID, nic není uložené ani zamčené. */
+function draftFromTemplate(question: EditorQuestion): QuestionDraft {
+  const draft = draftFromQuestion(question);
+  return { ...draft, id: undefined, original: undefined, locked: false, options: draft.options.map((option) => ({ ...option, id: undefined })) };
 }
 
 const LETTERS = "ABCDEFGHIJ";
@@ -362,6 +369,34 @@ export default function PollEditor(props: PollEditorProps) {
   );
   const [dirty, setDirty] = useState(false);
   const saving = status.kind === "saving";
+  // Nahrání ze zálohy (XML, jen při vytváření) — lib/polls/template-xml.ts.
+  const templateInputRef = useRef<HTMLInputElement>(null);
+  const [templateNotice, setTemplateNotice] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
+
+  async function importTemplate(file: File) {
+    try {
+      if (file.size > MAX_TEMPLATE_BYTES) throw new TemplateError("Soubor je příliš velký — záloha dotazníku má nejvýš 1 MB.");
+      const imported = parseTemplateXml(await file.text());
+      if (dirty && !window.confirm("Nahradit rozepsané hlasování obsahem ze zálohy?")) return;
+      for (const question of questions) revokePending(question.images);
+      setTitle(imported.title ?? "");
+      setRequireParticipantName(imported.requireParticipantName);
+      setQuestions(imported.questions.map(draftFromTemplate));
+      setDirty(true);
+      setStatus({ kind: "idle" });
+      const slides = imported.questions.length;
+      setTemplateNotice({
+        kind: "ok",
+        message:
+          `Nahráno ${slides} ${slides === 1 ? "slajd" : slides < 5 ? "slajdy" : "slajdů"} ze zálohy. Zkontrolujte je a dole klikněte na „Vytvořit hlasování“.` +
+          (imported.skippedImages ? ` Obrázky (${imported.skippedImages}) se ze zálohy nepřenáší — nahrajte je prosím znovu.` : ""),
+      });
+    } catch (error) {
+      setTemplateNotice({ kind: "error", message: error instanceof TemplateError ? error.message : "Zálohu se nepodařilo načíst." });
+    } finally {
+      if (templateInputRef.current) templateInputRef.current.value = "";
+    }
+  }
 
   // Varování při odchodu s neuloženými změnami.
   useEffect(() => {
@@ -758,6 +793,29 @@ export default function PollEditor(props: PollEditorProps) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+      {!isEdit && !selfService && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-dashed border-gray-300 bg-white/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-gray-600">Máte zálohu dotazníku z Hlasuju.cz (XML)? Použijte ji jako šablonu.</p>
+          <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border-2 border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800 focus-within:ring-4 focus-within:ring-brand/20 hover:border-brand hover:text-brand">
+            Nahrát ze zálohy (XML)
+            <input
+              ref={templateInputRef}
+              type="file"
+              accept=".xml,application/xml,text/xml"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void importTemplate(file);
+              }}
+            />
+          </label>
+        </div>
+      )}
+      {templateNotice && (
+        <p role={templateNotice.kind === "error" ? "alert" : "status"} className={`rounded-2xl px-4 py-3 text-sm ${templateNotice.kind === "error" ? "bg-red-50 text-red-800" : "bg-pastel-blue/60 text-gray-800"}`}>
+          {templateNotice.message}
+        </p>
+      )}
       <div className={`grid gap-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-soft sm:p-6 ${isEdit ? "" : "sm:grid-cols-2"}`}>
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-gray-700">{selfService ? "Název ankety (nepovinné)" : "Název hlasování (nepovinné)"}</span>

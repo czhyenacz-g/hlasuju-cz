@@ -140,6 +140,14 @@ export default function ModeratorFinalSummary({
           >
             Stáhnout výsledky (CSV)
           </a>
+          <a
+            href={`/api/polls/moderator/${moderatorToken}/template-xml`}
+            download
+            title="Obsah prezentace bez odpovědí — jde nahrát jako šablona na stránce Vytvořit hlasování"
+            className="rounded-xl border-2 border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-800 hover:border-brand hover:text-brand"
+          >
+            Záloha dotazníku (XML)
+          </a>
           {poll.requireParticipantName && (
             <a
               href={`/api/polls/moderator/${moderatorToken}/responses-csv`}
