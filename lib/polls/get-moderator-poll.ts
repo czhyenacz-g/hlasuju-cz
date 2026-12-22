@@ -6,6 +6,7 @@ import { closeIfPastDeadline } from "./end-poll.ts";
 import { computeLeaderboard, isVoteCorrect, type LeaderboardSlide } from "./leaderboard.ts";
 import { fromAnswerColumns } from "./question-types/answers.ts";
 import { isScored } from "./question-types/correct.ts";
+import { numberedNames, toLabel } from "./get-question-responses.ts";
 import { LIMITS } from "./limits.ts";
 import { questionMediaColumns, timerColumns, toBackgroundImage, toQuestionImages, toQuestionLink, toTimer } from "./question-media.ts";
 import { loadQuestionResults, questionTypeColumns } from "./question-types/load-results.ts";
@@ -193,28 +194,14 @@ async function loadLeaderboards(pollId: number, named: boolean, slides: Leaderbo
     const slide = slideById.get(vote.questionId);
     if (slide && correctVotes.has(slide.id) && isVoteCorrect(slide, vote)) correctVotes.get(slide.id)!.push(vote);
   }
-  const nameRows = named
-    ? await db
-        .select({ participantId: participants.participantId, name: participants.name })
-        .from(participants)
-        .where(eq(participants.pollId, pollId))
-        .orderBy(participants.createdAt, participants.participantId)
-    : [];
+  const nameRows = named ? await db.select().from(numberedNames(db, pollId)) : [];
 
   const order = new Map<string, number>();
   for (const row of voteRows) if (!order.has(row.participantId)) order.set(row.participantId, order.size + 1);
-  const names = new Map(nameRows.map((row) => [row.participantId, row.name]));
-  const sameName = new Map<string, string[]>();
-  for (const [participantId, name] of names) {
-    const key = name.toLocaleLowerCase("cs");
-    sameName.set(key, [...(sameName.get(key) ?? []), participantId]);
-  }
-  const labelFor = (participantId: string) => {
-    const name = names.get(participantId);
-    if (!name) return `Anonymní účastník ${order.get(participantId) ?? order.size + 1}`;
-    const group = sameName.get(name.toLocaleLowerCase("cs")) ?? [];
-    return group.length > 1 ? `${name} (${group.indexOf(participantId) + 1})` : name;
-  };
+  const names = new Map(nameRows.map((row) => [row.participantId, row]));
+  // Stejné štítky jako v detailu odpovědí a CSV (get-question-responses.ts).
+  const labelFor = (participantId: string) =>
+    toLabel({ name: null, nameIndex: null, nameCount: null, ...names.get(participantId), n: order.get(participantId) ?? order.size + 1 });
 
   return {
     leaderboardFor: (position: number) => computeLeaderboard(slides, position, voteRows, labelFor, [...names.keys()]),

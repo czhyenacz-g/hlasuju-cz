@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { parseAnswer } from "../../lib/polls/question-types/answers.ts";
 import { plural } from "../../lib/polls/question-types/catalog.ts";
 import { describeSettings } from "../../lib/polls/question-types/describe.ts";
@@ -20,8 +20,9 @@ export type AnswerFormProps = {
 
 /**
  * Odpovídání podle typu otázky. Volající dá `key={question.id}`, aby se
- * rozdělaná odpověď nepřenesla k další otázce. Jedna možnost se odesílá
- * hned klepnutím (jako dosud), ostatní typy až tlačítkem.
+ * rozdělaná odpověď nepřenesla k další otázce. Všechny typy se odesílají
+ * jen tlačítkem „Odeslat odpověď“ — výběr sám nikdy nic neposílá
+ * (hlídá test/ui/voting.test.tsx).
  */
 export default function AnswerForm(props: AnswerFormProps) {
   switch (props.question.questionType) {
@@ -48,52 +49,108 @@ function settingsOf(question: AnswerQuestion): ResolvedSettings {
   return resolveSettings(question.questionType, question.settings, question.options.length);
 }
 
-/** Společný rámec: prvky typu, nápověda a tlačítko aktivní jen s platnou odpovědí. */
+/**
+ * Společný rámec: prvky typu, nápověda a tlačítko aktivní jen s platnou
+ * odpovědí. Záměrně ne <form>: Enter v poli nebo přepínači by odpověď
+ * odeslal bez vědomého stisku tlačítka.
+ */
 export function SubmitFrame({
   question,
   answer,
   disabled,
   hint,
+  stickySubmit = false,
   onSubmit,
   children,
-}: Pick<AnswerFormProps, "question" | "disabled" | "onSubmit"> & { answer: unknown; hint?: ReactNode; children: ReactNode }) {
+}: Pick<AnswerFormProps, "question" | "disabled" | "onSubmit"> & {
+  answer: unknown;
+  hint?: ReactNode;
+  /** Tlačítko drží u spodního okraje displeje, aby u dlouhých možností nebylo přehlédnuté mimo obrazovku. */
+  stickySubmit?: boolean;
+  children: ReactNode;
+}) {
   const parsed = parseAnswer(question, answer);
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function submit() {
     if (parsed.ok && !disabled) onSubmit(parsed.answer);
   }
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       {children}
       {hint && <p className="text-center text-sm text-gray-600">{hint}</p>}
       <button
-        type="submit"
+        type="button"
+        onClick={submit}
         disabled={disabled || !parsed.ok}
-        className="min-h-[56px] w-full rounded-2xl bg-brand px-6 py-3 text-lg font-semibold text-white shadow-soft transition hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30 disabled:opacity-50"
+        className={`min-h-[56px] w-full rounded-2xl bg-brand px-6 py-3 text-lg font-semibold text-white shadow-soft transition hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30 ${
+          // Přes možnosti nesmí tlačítko prosvítat, proto neaktivní plnou barvou.
+          stickySubmit ? "sticky bottom-3 z-10 disabled:bg-gray-200 disabled:text-gray-600" : "disabled:opacity-50"
+        }`}
       >
         {disabled ? "Odesílám…" : "Odeslat odpověď"}
       </button>
-    </form>
+    </div>
+  );
+}
+
+/** Odpověď jako karta s přepínačem / zaškrtávátkem. Klepnutí jen vybírá, nikdy neodesílá. */
+function OptionCard({
+  type,
+  name,
+  text,
+  checked,
+  disabled,
+  dimmed = false,
+  compact,
+  onChange,
+}: {
+  type: "radio" | "checkbox";
+  name?: string;
+  text: string;
+  checked: boolean;
+  disabled: boolean;
+  /** Nejde vybrat, protože je vybraný nejvyšší počet. */
+  dimmed?: boolean;
+  compact?: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label
+      className={`flex w-full cursor-pointer items-center gap-4 rounded-2xl border-2 px-5 font-semibold text-gray-900 transition focus-within:ring-4 focus-within:ring-brand/20 ${
+        checked ? "border-brand bg-brand-light" : "border-gray-200 bg-white hover:border-brand/50"
+      } ${dimmed ? "cursor-not-allowed opacity-50" : ""} ${compact ? "min-h-[48px] py-2.5" : "min-h-[64px] py-4 text-lg shadow-soft"}`}
+    >
+      <input type={type} name={name} checked={checked} disabled={disabled || dimmed} onChange={onChange} className="h-6 w-6 shrink-0 accent-brand" />
+      <span className="min-w-0 break-words">{text}</span>
+    </label>
   );
 }
 
 function SingleAnswer({ question, disabled, compact, onSubmit }: AnswerFormProps) {
+  const [picked, setPicked] = useState<number | null>(null);
   return (
-    <div className={`flex flex-col ${compact ? "gap-2.5" : "gap-3"}`}>
-      {question.options.map((option) => (
-        <button
-          key={option.id}
-          type="button"
-          onClick={() => onSubmit({ optionId: option.id })}
-          disabled={disabled}
-          className={`w-full rounded-2xl border-2 border-gray-200 bg-white font-semibold text-gray-900 transition hover:border-brand hover:bg-brand-light/40 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20 active:scale-[0.99] disabled:opacity-60 ${
-            compact ? "min-h-[48px] px-5 py-2.5 text-left" : "min-h-[64px] px-6 py-4 text-lg shadow-soft"
-          }`}
-        >
-          {option.text}
-        </button>
-      ))}
-    </div>
+    <SubmitFrame
+      question={question}
+      answer={{ optionId: picked }}
+      disabled={disabled}
+      onSubmit={onSubmit}
+      stickySubmit
+      hint={picked === null ? "Vyberte odpověď a potvrďte ji tlačítkem." : "Výběr ještě můžete změnit. Odešle se až tlačítkem."}
+    >
+      <div role="radiogroup" aria-label="Odpovědi" className={`flex flex-col ${compact ? "gap-2.5" : "gap-3"}`}>
+        {question.options.map((option) => (
+          <OptionCard
+            key={option.id}
+            type="radio"
+            name={`answer-${question.id}`}
+            text={option.text}
+            checked={picked === option.id}
+            disabled={disabled}
+            compact={compact}
+            onChange={() => setPicked(option.id)}
+          />
+        ))}
+      </div>
+    </SubmitFrame>
   );
 }
 
@@ -104,26 +161,28 @@ function MultipleAnswer({ question, disabled, compact, onSubmit }: AnswerFormPro
   const limit = describeSettings(question.questionType, question.settings, question.options.length);
 
   return (
-    <SubmitFrame question={question} answer={{ optionIds: picked }} disabled={disabled} onSubmit={onSubmit} hint={`${limit} Vybráno: ${picked.length}`}>
+    <SubmitFrame
+      question={question}
+      answer={{ optionIds: picked }}
+      disabled={disabled}
+      onSubmit={onSubmit}
+      stickySubmit
+      hint={`${limit} Vybráno: ${picked.length}`}
+    >
       <div role="group" aria-label="Odpovědi" className={`flex flex-col ${compact ? "gap-2.5" : "gap-3"}`}>
         {question.options.map((option) => {
           const checked = picked.includes(option.id);
           return (
-            <label
+            <OptionCard
               key={option.id}
-              className={`flex w-full cursor-pointer items-center gap-4 rounded-2xl border-2 px-5 font-semibold text-gray-900 transition focus-within:ring-4 focus-within:ring-brand/20 ${
-                checked ? "border-brand bg-brand-light" : "border-gray-200 bg-white hover:border-brand/50"
-              } ${!checked && full ? "cursor-not-allowed opacity-50" : ""} ${compact ? "min-h-[48px] py-2.5" : "min-h-[64px] py-4 text-lg shadow-soft"}`}
-            >
-              <input
-                type="checkbox"
-                checked={checked}
-                disabled={disabled || (!checked && full)}
-                onChange={() => setPicked((current) => (checked ? current.filter((id) => id !== option.id) : [...current, option.id]))}
-                className="h-6 w-6 shrink-0 accent-brand"
-              />
-              <span className="min-w-0 break-words">{option.text}</span>
-            </label>
+              type="checkbox"
+              text={option.text}
+              checked={checked}
+              disabled={disabled}
+              dimmed={!checked && full}
+              compact={compact}
+              onChange={() => setPicked((current) => (current.includes(option.id) ? current.filter((id) => id !== option.id) : [...current, option.id]))}
+            />
           );
         })}
       </div>

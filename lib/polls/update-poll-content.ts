@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../db/index.ts";
 import { options, pollImages, polls, questions, votes } from "../../db/schema.ts";
@@ -65,7 +66,8 @@ function sameLockedContent(existing: ExistingQuestion, input: UpdatePollQuestion
       : true) &&
     // Správná odpověď spuštěné otázky je zamčená stejně jako odpovědi.
     existing.correctOptionId === (input.correctOptionIndex === null ? null : (input.options[input.correctOptionIndex]?.id ?? null)) &&
-    JSON.stringify(existing.correctAnswer ?? null) === JSON.stringify(input.correctAnswer ?? null) &&
+    // Ne přes JSON.stringify: jsonb vrací klíče v jiném pořadí ({max, min}).
+    isDeepStrictEqual(existing.correctAnswer ?? null, input.correctAnswer ?? null) &&
     // Body už odehrané otázky by zpětně změnily žebříček.
     ((existing.correctOptionId === null && existing.correctAnswer === null) || (existing.points === (input.points ?? 1) && existing.speedBonus === (input.speedBonus ?? false)))
   );

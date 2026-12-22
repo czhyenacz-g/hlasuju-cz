@@ -15,7 +15,7 @@ export function pollPageMetadata(publicCode: string, preview: SharePreview | nul
   if (!preview) return { title: "Hlasování", robots: NOINDEX };
 
   const url = `${SITE_URL}/${publicCode}`;
-  const intro = preview.closed ? "Anketa je ukončená – podívejte se na výsledky." : `Zahlasujte v anketě – ${preview.questionType === "single" ? "stačí jedno kliknutí, " : ""}bez registrace.`;
+  const intro = preview.closed ? "Anketa je ukončená – podívejte se na výsledky." : "Zahlasujte v anketě – bez registrace.";
   const description = preview.title ? `${preview.title} · ${intro}` : intro;
   const image = { url: `${SITE_URL}/og/${publicCode}?v=${preview.version}`, width: 1200, height: 630, alt: preview.question };
   return {

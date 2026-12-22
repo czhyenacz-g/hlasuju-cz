@@ -16,7 +16,8 @@ Každá otázka má typ (`questions.question_type`) a případné nastavení
 
 Jeden hlas = jeden řádek = jeden účastník u jedné otázky. Unikátní index
 `(question_id, participant_id)` proto brání opakovanému hlasování u všech
-typů stejně. Původní tvar hlasu (`optionId` přímo v těle) dál funguje.
+typů stejně. Odesílá se jen tlačítkem „Odeslat odpověď“, nikdy výběrem
+(viz [audit-hlasovani.md](audit-hlasovani.md)). Původní tvar hlasu (`optionId` přímo v těle) dál funguje.
 
 ## Kde co je
 

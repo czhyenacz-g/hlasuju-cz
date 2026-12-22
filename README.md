@@ -24,7 +24,8 @@ Hlasování automaticky "vyprší" 30 dní po vytvoření (respektuje se při
   jediná "autentizace" moderátora (capability URL), nikdy se neposílá
   do žádné veřejné/účastnické odpovědi.
 - **Účastník** otevře `hlasuju.cz/<kod>` (ručně, nebo přes QR), počká
-  na aktivovanou otázku, klikne na odpověď.
+  na aktivovanou otázku, vybere odpověď a potvrdí ji tlačítkem „Odeslat
+  odpověď“. Výběr sám nic neposílá (výjimka: Hlasovací semafor).
 - Ochrana proti dvojímu hlasování: náhodné ID uloženo v `localStorage`
   účastníka + unikátní DB constraint `(question_id, participant_id)`.
   Není to neprůstřelný volební systém, jen ochrana proti běžnému
@@ -60,6 +61,8 @@ hvězdičky, škála, bod v obrázku a číslo z rozmezí. Správnou odpověď
 (body do žebříčku kvízu) lze kromě jedné možnosti nastavit i u více
 možností, seřazení, bodu v obrázku a čísla. Datový model, pravidla, výpočty
 a exporty popisuje [docs/typy-hlasovani.md](docs/typy-hlasovani.md).
+Pravidla odeslání a bodování, kontrolu hlasů a logy popisuje
+[docs/audit-hlasovani.md](docs/audit-hlasovani.md).
 
 ## Hlasovací semafor
 

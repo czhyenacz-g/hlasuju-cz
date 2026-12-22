@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePolling } from "../../lib/use-polling.ts";
 import { getOrCreateParticipantId } from "../../lib/participant-id.ts";
+import { sendVote, UNKNOWN_VOTE_MESSAGE } from "../../lib/send-vote.ts";
 import AlphegaAffiliateBanner from "../../components/AlphegaAffiliateBanner.tsx";
 import { QuestionImages } from "../../components/QuestionImage.tsx";
 import QuestionLink from "../../components/QuestionLink.tsx";
@@ -46,7 +47,14 @@ function storeName(publicCode: string, name: string | null) {
 export default function PollParticipant({ publicCode }: { publicCode: string }) {
   const [participantId, setParticipantId] = useState<string | null>(null);
   const [myVotes, setMyVotes] = useState<Record<string, Answer>>({});
-  const [voting, setVoting] = useState(false);
+  // Otázka, jejíž odpověď se právě odesílá — zaseknutý požadavek k jedné
+  // otázce nesmí zamknout formulář té další.
+  const [votingFor, setVotingFor] = useState<number | null>(null);
+  const inFlightRef = useRef(new Set<number>());
+  /** Otázka, u které platí dřívější odpověď, než jakou účastník poslal teď. */
+  const [earlierFor, setEarlierFor] = useState<number | null>(null);
+  /** `myVotes` odpovídá serveru — jinak netvrdit, že odpověď chybí. */
+  const [synced, setSynced] = useState(false);
   const [voteError, setVoteError] = useState<string | null>(null);
   const [participantName, setParticipantName] = useState<string | null>(null);
 
@@ -68,10 +76,14 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
       syncControllerRef.current = controller;
       castDuringSyncRef.current = {};
       fetch(`/api/polls/public/${publicCode}/participant?participantId=${encodeURIComponent(id)}`, { signal: controller.signal, cache: "no-store" })
-        .then((response) => (response.ok ? response.json() : null))
-        .then((state: { name: string | null; answers: Record<string, Answer> } | null) => {
-          if (!state || controller.signal.aborted) return;
+        .then((response) => {
+          if (!response.ok) throw new Error();
+          return response.json();
+        })
+        .then((state: { name: string | null; answers: Record<string, Answer> }) => {
+          if (controller.signal.aborted) return;
           setMyVotes({ ...state.answers, ...castDuringSyncRef.current });
+          setSynced(true);
           if (state.name) {
             storeName(publicCode, state.name);
             setParticipantName(state.name);
@@ -81,7 +93,9 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
             setParticipantName(null);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!controller.signal.aborted) setSynced(false);
+        });
     },
     [publicCode]
   );
@@ -113,20 +127,25 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
     [publicCode]
   );
 
-  const { data, error } = usePolling(fetcher);
+  const { data, error, refresh } = usePolling(fetcher);
 
   const activeQuestion = data && !data.notFound ? data.poll.activeQuestion : null;
   const closedQuestion = data && !data.notFound ? data.poll.closedQuestion : null;
   const slide = data && !data.notFound ? (data.poll.slide ?? null) : null;
-  const activeQuestionId = activeQuestion?.id ?? null;
+
+  // Nové spuštění téže otázky (po „Znovu od začátku“) má jiný čas otevření.
+  const activeKey = activeQuestion ? `${activeQuestion.id}@${activeQuestion.openedAt ?? ""}` : null;
+  const activeKeyRef = useRef(activeKey);
+  activeKeyRef.current = activeKey;
 
   // Chybová hláška patří jen k otázce, u které vznikla.
   useEffect(() => {
     setVoteError(null);
-  }, [activeQuestionId]);
+    setEarlierFor(null);
+  }, [activeKey]);
 
   // Při každé změně slajdu srovnat stav se serverem (viz syncWithServer).
-  const activeSlideKey = data && !data.notFound ? `${data.poll.pollStatus}:${activeQuestionId}:${slide?.kind ?? ""}:${closedQuestion?.id ?? ""}` : null;
+  const activeSlideKey = data && !data.notFound ? `${data.poll.pollStatus}:${activeKey}:${slide?.kind ?? ""}:${closedQuestion?.id ?? ""}` : null;
   const lastSyncedKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!participantId || activeSlideKey === null) return;
@@ -137,34 +156,40 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
   }, [activeSlideKey, participantId, syncWithServer]);
 
   async function castVote(answer: Answer) {
-    if (!activeQuestion || !participantId || voting) return;
-    setVoting(true);
+    if (!activeQuestion || !participantId) return;
+    const questionId = activeQuestion.id;
+    // Ref, ne stav: druhé klepnutí může přijít dřív než překreslení.
+    if (inFlightRef.current.has(questionId)) return;
+    inFlightRef.current.add(questionId);
+    const sentKey = activeKey;
+    setVotingFor(questionId);
     setVoteError(null);
-    try {
-      const response = await fetch(`/api/polls/public/${publicCode}/vote`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId: activeQuestion.id, answer, participantId }),
-      });
-      const body = await response.json();
-      if (response.status === 403) {
-        // Server jméno nezná (např. jiné zařízení / smazaná data) — zeptat se znovu.
-        storeName(publicCode, null);
-        setParticipantName(null);
-      }
-      if (!response.ok) {
-        setVoteError(body.error ?? "Hlas se nepodařilo zaznamenat.");
-        setVoting(false);
-        return;
-      }
-      const questionId = activeQuestion.id;
-      castDuringSyncRef.current[String(questionId)] = answer;
-      setMyVotes((current) => ({ ...current, [String(questionId)]: current[String(questionId)] ?? answer }));
-    } catch {
-      setVoteError("Hlas se nepodařilo zaznamenat. Zkuste to prosím znovu.");
-    } finally {
-      setVoting(false);
+    const result = await sendVote(publicCode, { questionId, answer, participantId });
+    inFlightRef.current.delete(questionId);
+    setVotingFor((current) => (current === questionId ? null : current));
+    // Mezitím mohla začít jiná otázka — hlášky ani odpověď k ní nepatří.
+    const stillCurrent = activeKeyRef.current === sentKey;
+
+    if (result.kind === "stored") {
+      castDuringSyncRef.current[String(questionId)] = result.answer;
+      // Vždy uložená odpověď (ta se počítá), ne ta právě odeslaná.
+      setMyVotes((current) => ({ ...current, [String(questionId)]: result.answer }));
+      if (result.earlier && stillCurrent) setEarlierFor(questionId);
+      return;
     }
+    if (result.kind === "unknown") {
+      if (stillCurrent) setVoteError(UNKNOWN_VOTE_MESSAGE);
+      // Možná dorazila: pak se místo formuláře ukáže potvrzení.
+      syncWithServer(participantId);
+      return;
+    }
+    if (result.status === 403) {
+      // Server jméno nezná (např. jiné zařízení / smazaná data) — zeptat se znovu.
+      storeName(publicCode, null);
+      setParticipantName(null);
+    }
+    if (stillCurrent) setVoteError(result.message ?? "Hlas se nepodařilo zaznamenat. Zkuste to prosím znovu.");
+    if (result.status === 409) refresh();
   }
 
   if (data?.notFound) {
@@ -213,6 +238,9 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
       >
         <div className="mt-6 text-left">
           <p className="font-semibold text-gray-900">{closedQuestion.text}</p>
+          {synced && votingFor !== closedQuestion.id && myVotes[String(closedQuestion.id)] === undefined && (
+            <p className="mt-3 rounded-xl bg-pastel-blue px-4 py-3 text-sm text-gray-800">Na tuto otázku od vás nemáme odpověď.</p>
+          )}
           {isScored(closedQuestion) && <AnswerEvaluation question={closedQuestion} myAnswer={myVotes[String(closedQuestion.id)] ?? null} />}
           {closedQuestion.link && <QuestionLink link={closedQuestion.link} className="mt-3" />}
         </div>
@@ -239,6 +267,11 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
     return (
       <StateScreen title="✓ Hlas byl zaznamenán" message="Čekáme na další otázku…" showAd>
         <AnswerSummary questionType={activeQuestion.questionType} answer={myAnswer} options={activeQuestion.options} className="mt-4" />
+        {earlierFor === activeQuestion.id && (
+          <p role="status" className="mt-3 rounded-xl bg-pastel-blue px-4 py-3 text-sm text-gray-800">
+            Vaši odpověď jsme přijali už při předchozím odeslání. Platí ta první, vidíte ji výše.
+          </p>
+        )}
       </StateScreen>
     );
   }
@@ -257,7 +290,7 @@ export default function PollParticipant({ publicCode }: { publicCode: string }) 
         <h1 className="text-center text-2xl font-bold text-gray-900 sm:text-3xl">{activeQuestion.text}</h1>
 
         <div className="mt-6 sm:mt-8">
-          <AnswerForm key={activeQuestion.id} question={activeQuestion} disabled={voting || !participantId} onSubmit={castVote} />
+          <AnswerForm key={activeKey} question={activeQuestion} disabled={votingFor === activeQuestion.id || !participantId} onSubmit={castVote} />
         </div>
 
         {voteError && <p role="alert" className="mt-4 text-center text-sm text-red-600">{voteError}</p>}

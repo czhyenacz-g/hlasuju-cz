@@ -79,6 +79,7 @@ export async function getPublicPoll(publicCode: string): Promise<PublicPollView 
         images: toQuestionImages(question),
         link: link?.showDuringVoting ? toPublicLink(link) : null,
         options: questionOptions,
+        openedAt: question.timerStartedAt?.toISOString() ?? null,
       };
     } else if (question?.status === "ended") {
       closedQuestion = {

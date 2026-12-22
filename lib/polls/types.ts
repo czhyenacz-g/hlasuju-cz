@@ -179,6 +179,12 @@ export type PublicPollView = {
     /** Jen pokud ho moderátor povolil ukázat už během hlasování. */
     link: PublicQuestionLink | null;
     options: { id: number; text: string }[];
+    /**
+     * Kdy se otázka otevřela (null = veřejná anketa). Telefon podle změny
+     * pozná nové spuštění téže otázky po „Znovu od začátku“ a zapomene
+     * starou odpověď.
+     */
+    openedAt: string | null;
   } | null;
   closedQuestion: {
     id: number;

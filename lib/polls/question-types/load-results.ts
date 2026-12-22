@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { getDb } from "../../../db/index.ts";
+import { getDb, type Db } from "../../../db/index.ts";
 import { options, questions, votes } from "../../../db/schema.ts";
 import type { QuestionResults, QuestionSettings, QuestionType } from "../types.ts";
 import { buildResults, type RawTally } from "./results.ts";
@@ -20,10 +20,9 @@ type QuestionRow = { id: number; questionType: string; settings: QuestionSetting
  * stránkovaný zvlášť, viz question-answers.ts). Dotazy pro nové typy se
  * pošlou, jen když je hlasování obsahuje.
  */
-export async function loadQuestionResults(rows: QuestionRow[]): Promise<Map<number, LoadedResults>> {
+export async function loadQuestionResults(rows: QuestionRow[], db: Pick<Db, "select"> = getDb()): Promise<Map<number, LoadedResults>> {
   const result = new Map<number, LoadedResults>();
   if (rows.length === 0) return result;
-  const db = getDb();
   const ids = rows.map((row) => row.id);
   const idsOf = (...types: QuestionType[]) => rows.filter((row) => types.includes(row.questionType as QuestionType)).map((row) => row.id);
   const selecting = idsOf("multiple", "ranking");

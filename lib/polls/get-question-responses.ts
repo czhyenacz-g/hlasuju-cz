@@ -12,32 +12,52 @@ export const RESPONSES_PAGE_SIZE = 100;
 type Db = ReturnType<typeof getDb>;
 
 /**
- * Účastníci hlasování očíslovaní podle prvního hlasu — stabilní pořadí
- * pro „Anonymní účastník N“ napříč otázkami, bez zobrazení participant
- * ID. U stejných jmen pořadí v rámci jména („Anna (2)“).
+ * Jména hlasování s pořadím mezi jmenovci („Anna (2)“) podle času zadání
+ * jména, včetně těch, kdo ještě nehlasovali. Jediný zdroj číslování pro
+ * žebříček, detail odpovědí i CSV — jinak by „Anna (1)“ byla v každém
+ * výstupu někdo jiný.
  */
-export function rankedParticipants(db: Db, pollId: number) {
+export function numberedNames(db: Db, pollId: number) {
   return db
     .select({
-      participantId: votes.participantId,
+      participantId: participants.participantId,
       name: participants.name,
-      n: sql<number>`(row_number() over (order by min(${votes.createdAt}), ${votes.participantId}))::int`.as("n"),
-      nameIndex: sql<number>`(row_number() over (partition by lower(${participants.name}) order by min(${votes.createdAt}), ${votes.participantId}))::int`.as(
+      nameIndex: sql<number>`(row_number() over (partition by lower(${participants.name}) order by ${participants.createdAt}, ${participants.participantId}))::int`.as(
         "name_index"
       ),
       nameCount: sql<number>`(count(*) over (partition by lower(${participants.name})))::int`.as("name_count"),
     })
+    .from(participants)
+    .where(eq(participants.pollId, pollId))
+    .as("named");
+}
+
+/**
+ * Účastníci hlasování očíslovaní podle prvního hlasu — stabilní pořadí
+ * pro „Anonymní účastník N“ napříč otázkami, bez zobrazení participant
+ * ID. Stejné pořadí používá žebříček (get-moderator-poll.ts).
+ */
+export function rankedParticipants(db: Db, pollId: number) {
+  const named = numberedNames(db, pollId);
+  return db
+    .select({
+      participantId: votes.participantId,
+      name: named.name,
+      n: sql<number>`(row_number() over (order by min(${votes.createdAt}), min(${votes.id})))::int`.as("n"),
+      nameIndex: named.nameIndex,
+      nameCount: named.nameCount,
+    })
     .from(votes)
     .innerJoin(questions, eq(votes.questionId, questions.id))
-    .leftJoin(participants, and(eq(participants.pollId, questions.pollId), eq(participants.participantId, votes.participantId)))
+    .leftJoin(named, eq(named.participantId, votes.participantId))
     .where(eq(questions.pollId, pollId))
-    .groupBy(votes.participantId, participants.name)
+    .groupBy(votes.participantId, named.name, named.nameIndex, named.nameCount)
     .as("ranked");
 }
 
-export function toLabel(row: { name: string | null; n: number; nameIndex: number; nameCount: number }): string {
+export function toLabel(row: { name: string | null; n: number; nameIndex: number | null; nameCount: number | null }): string {
   if (!row.name) return `Anonymní účastník ${row.n}`;
-  return row.nameCount > 1 ? `${row.name} (${row.nameIndex})` : row.name;
+  return (row.nameCount ?? 1) > 1 ? `${row.name} (${row.nameIndex})` : row.name;
 }
 
 const answerColumns = {

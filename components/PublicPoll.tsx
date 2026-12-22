@@ -6,6 +6,7 @@ import QuestionLink from "./QuestionLink.tsx";
 import AnswerForm from "./question-types/AnswerForm.tsx";
 import QuestionResults from "./question-types/QuestionResults.tsx";
 import { getPersistentParticipantId } from "../lib/participant-id.ts";
+import { sendVote, UNKNOWN_VOTE_MESSAGE, VOTE_TIMEOUT_MS } from "../lib/send-vote.ts";
 import { formatClosingDay } from "../lib/polls/closing-date.ts";
 import { EMBED_HEIGHT_MESSAGE } from "../lib/polls/embed.ts";
 import { countLabel } from "../lib/polls/question-types/catalog.ts";
@@ -16,6 +17,8 @@ type State =
   | { kind: "no_storage" }
   | { kind: "error"; message: string }
   | { kind: "question"; poll: PublicPollView }
+  /** Hlas je uložený, jen se nepovedlo načíst výsledky. */
+  | { kind: "stored" }
   | { kind: "results"; results: FinalResultsView };
 
 /**
@@ -28,6 +31,7 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
   const [state, setState] = useState<State>({ kind: "loading" });
   const [participantId, setParticipantId] = useState<string | null>(null);
   const [voting, setVoting] = useState(false);
+  const votingRef = useRef(false);
   const [voteError, setVoteError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -50,6 +54,24 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
     return () => observer.disconnect();
   }, [embed, publicCode]);
 
+  /** true = výsledky jsou k dispozici (účastník už hlasoval, nebo je konec). */
+  const loadResults = useCallback(
+    async (id: string) => {
+      try {
+        const response = await fetch(`/api/polls/public/${publicCode}/final-results?participantId=${encodeURIComponent(id)}`, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(VOTE_TIMEOUT_MS),
+        });
+        if (!response.ok) return false;
+        setState({ kind: "results", results: await response.json() });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [publicCode]
+  );
+
   const load = useCallback(
     async (id: string) => {
       try {
@@ -66,7 +88,10 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
         if (!view.ok) throw new Error();
         setState({ kind: "question", poll: await view.json() });
       } catch {
-        setState({ kind: "error", message: "Anketu se nepodařilo načíst. Zkuste to prosím znovu." });
+        // Rozdělanou odpověď, potvrzení hlasu ani výsledky chyba načtení nesmaže.
+        setState((current) =>
+          current.kind === "loading" || current.kind === "error" ? { kind: "error", message: "Anketu se nepodařilo načíst. Zkuste to prosím znovu." } : current
+        );
       }
     },
     [publicCode]
@@ -83,27 +108,25 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
   }, [load]);
 
   async function vote(questionId: number, answer: Answer) {
-    if (!participantId || voting) return;
+    // Ref, ne stav: druhé klepnutí může přijít dřív než překreslení.
+    if (!participantId || votingRef.current) return;
+    votingRef.current = true;
     setVoting(true);
     setVoteError(null);
-    try {
-      const response = await fetch(`/api/polls/public/${publicCode}/vote`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId, answer, participantId }),
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        setVoteError(response.status === 429 ? "Z tohoto připojení už přišlo příliš mnoho hlasů. Zkuste to později." : (body.error ?? "Hlas se nepodařilo odeslat."));
-        if (response.status === 409 || response.status === 400) await load(participantId);
-        return;
-      }
-      await load(participantId);
-    } catch {
-      setVoteError("Hlas se nepodařilo odeslat. Zkontrolujte připojení.");
-    } finally {
-      setVoting(false);
+    const result = await sendVote(publicCode, { questionId, answer, participantId });
+    if (result.kind === "stored") {
+      setState({ kind: "stored" });
+      await loadResults(participantId);
+    } else if (result.kind === "unknown") {
+      setVoteError(UNKNOWN_VOTE_MESSAGE);
+      // Možná dorazil: výsledky server vydá jen tomu, kdo už hlasoval.
+      if (await loadResults(participantId)) setVoteError(null);
+    } else {
+      setVoteError(result.status === 429 ? "Z tohoto připojení už přišlo příliš mnoho hlasů. Zkuste to později." : (result.message ?? "Hlas se nepodařilo odeslat."));
+      if (result.status === 409 || result.status === 400) await load(participantId);
     }
+    votingRef.current = false;
+    setVoting(false);
   }
 
   // Relativně = na doméně widgetu (hlasuju.cz), v nové záložce už první strana.
@@ -131,6 +154,16 @@ export default function PublicPoll({ publicCode, embed = false }: { publicCode: 
         )}
 
         {state.kind === "question" && <QuestionStep poll={state.poll} embed={embed} voting={voting} onVote={vote} />}
+
+        {state.kind === "stored" && (
+          <div className="py-6 text-center">
+            <p className="rounded-xl bg-pastel-green px-4 py-2.5 text-sm font-semibold text-emerald-800">✓ Děkujeme, váš hlas je započítaný.</p>
+            <p className="mt-3 text-sm text-gray-700">Výsledky se teď nepodařilo načíst.</p>
+            <button type="button" onClick={() => participantId && loadResults(participantId)} className="mt-2 min-h-[44px] font-semibold text-brand hover:underline">
+              Načíst výsledky
+            </button>
+          </div>
+        )}
 
         {state.kind === "results" && <ResultsStep results={state.results} publicCode={publicCode} participantId={participantId} embed={embed} onRefresh={() => participantId && load(participantId)} />}
 
