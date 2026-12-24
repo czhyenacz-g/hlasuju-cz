@@ -75,6 +75,10 @@ export function ComparisonShell({ crumb, children }: { crumb?: string; children:
           ·{" "}
           <Link href="/ankety" className={linkClass}>
             Ankety pro web
+          </Link>{" "}
+          ·{" "}
+          <Link href="/mcp" className={linkClass}>
+            Pro AI (MCP)
           </Link>
         </p>
         <p className="mx-auto mt-3 max-w-xl text-xs">

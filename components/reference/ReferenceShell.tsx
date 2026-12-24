@@ -58,6 +58,10 @@ export function ReferenceShell({ crumb, children }: { crumb?: string; children: 
           ·{" "}
           <Link href="/srovnani" className={linkClass}>
             Srovnání nástrojů
+          </Link>{" "}
+          ·{" "}
+          <Link href="/mcp" className={linkClass}>
+            Pro AI (MCP)
           </Link>
         </p>
       </footer>

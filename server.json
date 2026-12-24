@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.darbujan/hlasuju",
+  "title": "Hlasuju.cz",
+  "description": "Free live polls and quizzes without sign-up; prepares questionnaire files you can upload.",
+  "version": "1.0.0",
+  "websiteUrl": "https://hlasuju.cz/mcp",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://hlasuju.cz/api/mcp"
+    }
+  ]
+}

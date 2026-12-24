@@ -1,0 +1,122 @@
+import type { McpLang } from "./core.ts";
+
+// Texty stránky /mcp. Česky v neurčitku, aby seděly k webům, které tykají i vykají.
+const cs = {
+  title: (name: string) => `${name} pro AI asistenty`,
+  metaDescription: (name: string) => `Jak připojit ${name} k AI asistentovi přes MCP: adresa serveru, dostupné nástroje a návod.`,
+  facts: ["Zdarma", "Bez registrace", "Jen čtení"],
+  endpoint: "Adresa MCP serveru",
+  copy: "Zkopírovat",
+  copied: "Zkopírováno",
+  copyFailed: "Nejde zkopírovat, označte text ručně",
+  examples: "Na co se jde zeptat",
+  tools: "Dostupné nástroje",
+  noParams: "Bez parametrů.",
+  required: "povinné",
+  optional: "nepovinné",
+  run: "Vyzkoušet",
+  running: "Načítám…",
+  runFailed: "Volání se nepovedlo. Zkuste to za chvíli.",
+  result: "Odpověď serveru",
+  connect: "Jak se připojit",
+  clients: {
+    claude: ["Claude", "V nabídce konektorů zvolit Add custom connector, zadat název a adresu serveru. Přihlášení není potřeba (No sign-in). Tarif Free dovoluje jeden vlastní konektor, v tarifech Team a Enterprise ho přidává správce."],
+    chatgpt: ["ChatGPT", "V části Plugins použít tlačítko plus a Add custom MCP server, vložit adresu serveru a zvolit variantu bez přihlášení. Dostupnost závisí na tarifu a nastavení pracovního prostoru."],
+    claudeCode: ["Claude Code", "V terminálu spustit:"],
+    cursor: ["Cursor", "Do souboru ~/.cursor/mcp.json přidat:"],
+    other: ["Jiný klient", "Stačí klient, který umí vzdálený server přes Streamable HTTP. Zadává se jen adresa, bez klíče a bez hlaviček."],
+  },
+  officialGuide: "Oficiální návod",
+  technical: "Technické údaje",
+  rows: { transport: "Přenos", protocol: "Protokol", protocolValue: "2026-07-28, funguje i se staršími klienty", auth: "Přihlášení", authValue: "žádné", limits: "Limity", limitsValue: (n: number) => `${n} požadavků za minutu z jedné adresy, požadavek nejvýš 32 kB`, errors: "Chyby", errorsValue: "429 při překročení limitu, 403 při volání z cizího webu, neplatné parametry vrátí chybu v odpovědi nástroje", version: "Verze" },
+  data: "Odkud jsou data",
+  privacy: "Soukromí",
+  privacyText: "Měříme počet volání jednotlivých nástrojů, jejich úspěšnost a název, kterým se klient sám představí. Obsah dotazů neukládáme.",
+  privacyLink: "Ochrana soukromí",
+  termsLink: "Podmínky",
+  contactLink: "Kontakt",
+  machine: "Strojově čitelné informace",
+};
+type Strings = typeof cs;
+
+const en: Strings = {
+  title: (name) => `${name} for AI assistants`,
+  metaDescription: (name) => `Connect ${name} to an AI assistant over MCP: server address, available tools and setup steps.`,
+  facts: ["Free", "No sign-up", "Read-only"],
+  endpoint: "MCP server address",
+  copy: "Copy",
+  copied: "Copied",
+  copyFailed: "Copying failed, select the text manually",
+  examples: "What you can ask",
+  tools: "Available tools",
+  noParams: "No parameters.",
+  required: "required",
+  optional: "optional",
+  run: "Try it",
+  running: "Loading…",
+  runFailed: "The call failed. Try again in a moment.",
+  result: "Server response",
+  connect: "How to connect",
+  clients: {
+    claude: ["Claude", "In the connectors menu choose Add custom connector, then enter a name and the server address. No sign-in is needed. The Free plan allows one custom connector; on Team and Enterprise an owner adds it."],
+    chatgpt: ["ChatGPT", "In Plugins use the plus button and Add custom MCP server, paste the server address and choose no authentication. Availability depends on your plan and workspace settings."],
+    claudeCode: ["Claude Code", "Run in a terminal:"],
+    cursor: ["Cursor", "Add to ~/.cursor/mcp.json:"],
+    other: ["Other clients", "Any client that supports a remote server over Streamable HTTP will do. Enter just the address, no key and no headers."],
+  },
+  officialGuide: "Official guide",
+  technical: "Technical details",
+  rows: { transport: "Transport", protocol: "Protocol", protocolValue: "2026-07-28, older clients work too", auth: "Sign-in", authValue: "none", limits: "Limits", limitsValue: (n) => `${n} requests per minute from one address, request size up to 32 kB`, errors: "Errors", errorsValue: "429 over the limit, 403 for calls from another website, invalid parameters return an error in the tool result", version: "Version" },
+  data: "Where the data comes from",
+  privacy: "Privacy",
+  privacyText: "We count calls per tool, whether they succeed, and the name the client gives itself. We do not store the content of queries.",
+  privacyLink: "Privacy policy",
+  termsLink: "Terms",
+  contactLink: "Contact",
+  machine: "Machine-readable information",
+};
+
+const de: Strings = {
+  title: (name) => `${name} für KI-Assistenten`,
+  metaDescription: (name) => `${name} per MCP mit einem KI-Assistenten verbinden: Serveradresse, verfügbare Werkzeuge und Anleitung.`,
+  facts: ["Kostenlos", "Ohne Registrierung", "Nur Lesezugriff"],
+  endpoint: "Adresse des MCP-Servers",
+  copy: "Kopieren",
+  copied: "Kopiert",
+  copyFailed: "Kopieren nicht möglich, bitte Text markieren",
+  examples: "Mögliche Fragen",
+  tools: "Verfügbare Werkzeuge",
+  noParams: "Keine Parameter.",
+  required: "erforderlich",
+  optional: "optional",
+  run: "Ausprobieren",
+  running: "Wird geladen…",
+  runFailed: "Der Aufruf ist fehlgeschlagen. Bitte später erneut versuchen.",
+  result: "Antwort des Servers",
+  connect: "So verbinden Sie den Server",
+  clients: {
+    claude: ["Claude", "Im Connectors-Menü „Add custom connector“ wählen, Namen und Serveradresse eingeben. Eine Anmeldung ist nicht nötig (No sign-in). Im Free-Tarif ist ein eigener Connector möglich, bei Team und Enterprise fügt ihn ein Owner hinzu."],
+    chatgpt: ["ChatGPT", "Unter Plugins über das Pluszeichen „Add custom MCP server“ wählen, die Serveradresse einfügen und keine Authentifizierung auswählen. Die Verfügbarkeit hängt von Tarif und Workspace-Einstellungen ab."],
+    claudeCode: ["Claude Code", "Im Terminal ausführen:"],
+    cursor: ["Cursor", "In ~/.cursor/mcp.json eintragen:"],
+    other: ["Andere Clients", "Geeignet ist jeder Client, der entfernte Server über Streamable HTTP unterstützt. Nur die Adresse eingeben, ohne Schlüssel und ohne Header."],
+  },
+  officialGuide: "Offizielle Anleitung",
+  technical: "Technische Angaben",
+  rows: { transport: "Transport", protocol: "Protokoll", protocolValue: "2026-07-28, ältere Clients funktionieren ebenfalls", auth: "Anmeldung", authValue: "keine", limits: "Limits", limitsValue: (n) => `${n} Anfragen pro Minute und Adresse, höchstens 32 kB pro Anfrage`, errors: "Fehler", errorsValue: "429 bei Überschreitung des Limits, 403 bei Aufrufen von fremden Websites, ungültige Parameter ergeben einen Fehler in der Werkzeugantwort", version: "Version" },
+  data: "Herkunft der Daten",
+  privacy: "Datenschutz",
+  privacyText: "Wir zählen die Aufrufe je Werkzeug, ihren Erfolg und den Namen, mit dem sich der Client selbst meldet. Inhalte von Anfragen speichern wir nicht.",
+  privacyLink: "Datenschutzerklärung",
+  termsLink: "Nutzungsbedingungen",
+  contactLink: "Kontakt",
+  machine: "Maschinenlesbare Informationen",
+};
+
+export const mcpStrings: Record<McpLang, Strings> = { cs, en, de };
+/** Texty pro klientskou část, bez funkcí. */
+export const clientStrings = (lang: McpLang) => {
+  const { copy, copied, copyFailed, run, running, runFailed, result } = mcpStrings[lang];
+  return { copy, copied, copyFailed, run, running, runFailed, result };
+};
+export type McpClientStrings = ReturnType<typeof clientStrings>;
